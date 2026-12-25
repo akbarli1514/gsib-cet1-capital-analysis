@@ -46,19 +46,22 @@ Across 154 consecutive annual changes, the average log increase in the CET1 rati
 
 In the 116 bank-years with ROE, the plain OLS slope of ROE on the CET1 ratio (in percentage points) is -0.00035 (p = 0.82). With bank and year fixed effects the slope is +0.0037 (p = 0.17). I do not read either result as evidence that higher CET1 reduces or raises profitability in this sample. The panel is small, the US and EU definitions are not identical, and ROE is missing for the early EU years.
 
+I also ran the same ROE check on lagged CET1, so this year's profit is not paired with a CET1 ratio that already includes this year's retained earnings. In 108 bank-years, the bank and year fixed-effects slope of ROE on lagged CET1 (in percentage points) is -0.0033, with an HC1 p-value of 0.33 and a bank-clustered p-value of 0.48. I still do not read that as a clear profitability effect.
+
 ![CET1 trajectories](outputs/cet1_trajectory.png)
 
 ![Numerator and denominator decomposition](outputs/cet1_decomposition.png)
 
 ![CET1 and ROE](outputs/cet1_vs_roe.png)
 
-The bank-level table is in `outputs/bank_window_summary.csv`. The regression table is in `outputs/profitability_regressions.csv`.
+The bank-level table is in `outputs/bank_window_summary.csv`. The regression table is in `outputs/profitability_regressions.csv`. The lagged robustness table is in `outputs/profitability_lagged_robustness.csv`.
 
 ## How to run
 
 ```bash
 python3 -m pip install -r requirements.txt
 python3 scripts/run_analysis.py
+python3 scripts/run_analysis.py --from-processed
 python3 -m pytest tests -q
 ```
 

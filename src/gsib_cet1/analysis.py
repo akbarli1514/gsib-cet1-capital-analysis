@@ -107,3 +107,52 @@ def profitability_regressions(panel: pd.DataFrame) -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def lagged_profitability_regressions(panel: pd.DataFrame) -> pd.DataFrame:
+    """OLS of ROE and ROA on prior-year CET1, with HC1 and bank-clustered SEs.
+
+    The lag is kept only when the previous row for the same bank is the
+    previous calendar year. Year gaps are left as missing and dropped.
+    """
+    df = panel.sort_values(["bank_id", "year"]).copy()
+    df["year_lag"] = df.groupby("bank_id")["year"].shift(1)
+    df["cet1_ratio_lag"] = df.groupby("bank_id")["cet1_ratio"].shift(1)
+    consecutive = df["year_lag"] == df["year"] - 1
+    df["cet1_ratio_lag1_pct"] = (df["cet1_ratio_lag"] * 100).where(consecutive)
+
+    use = df.dropna(subset=["roe", "roa", "cet1_ratio_lag1_pct"]).copy()
+    specs = [
+        ("roe_on_lag1_cet1_ols", "roe ~ cet1_ratio_lag1_pct"),
+        ("roa_on_lag1_cet1_ols", "roa ~ cet1_ratio_lag1_pct"),
+        ("roe_on_lag1_cet1_bank_fe", "roe ~ cet1_ratio_lag1_pct + C(bank_id)"),
+        ("roa_on_lag1_cet1_bank_fe", "roa ~ cet1_ratio_lag1_pct + C(bank_id)"),
+        ("roe_on_lag1_cet1_bank_year_fe", "roe ~ cet1_ratio_lag1_pct + C(bank_id) + C(year)"),
+        ("roa_on_lag1_cet1_bank_year_fe", "roa ~ cet1_ratio_lag1_pct + C(bank_id) + C(year)"),
+    ]
+    rows = []
+    n_banks = int(use["bank_id"].nunique())
+    for name, formula in specs:
+        fit_hc1 = smf.ols(formula, data=use).fit(cov_type="HC1")
+        fit_cluster = smf.ols(formula, data=use).fit(
+            cov_type="cluster",
+            cov_kwds={"groups": use["bank_id"]},
+        )
+        rows.append(
+            {
+                "model": name,
+                "formula": formula,
+                "n": int(fit_hc1.nobs),
+                "n_banks": n_banks,
+                "r_squared": float(fit_hc1.rsquared),
+                "cet1_lag1_coef": float(fit_hc1.params.get("cet1_ratio_lag1_pct", float("nan"))),
+                "cet1_lag1_se_hc1": float(fit_hc1.bse.get("cet1_ratio_lag1_pct", float("nan"))),
+                "cet1_lag1_pvalue_hc1": float(fit_hc1.pvalues.get("cet1_ratio_lag1_pct", float("nan"))),
+                "cet1_lag1_se_cluster": float(fit_cluster.bse.get("cet1_ratio_lag1_pct", float("nan"))),
+                "cet1_lag1_pvalue_cluster": float(
+                    fit_cluster.pvalues.get("cet1_ratio_lag1_pct", float("nan"))
+                ),
+                "intercept": float(fit_hc1.params.get("Intercept", float("nan"))),
+            }
+        )
+    return pd.DataFrame(rows)
