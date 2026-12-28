@@ -4,7 +4,7 @@ I built the panel from public regulatory and accounting disclosures. I did not f
 
 ## Sources
 
-1. US G-SIBs: SEC EDGAR Form 10-K XBRL instance documents for JPMorgan Chase, Bank of America, Citigroup, Goldman Sachs, Morgan Stanley, Wells Fargo, BNY Mellon and State Street. Filing indexes come from the EDGAR company atom feeds. I take the holding-company figure and, where both are tagged, the Basel III Standardized approach. Common dividends and common share repurchases come from the same 10-K instances.
+1. US G-SIBs: SEC EDGAR Form 10-K XBRL instance documents for JPMorgan Chase, Bank of America, Citigroup, Goldman Sachs, Morgan Stanley, Wells Fargo, BNY Mellon and State Street. Filing indexes come from the EDGAR company atom feeds. I take the holding-company figure and, where both are tagged, the Basel III Standardized approach. Total assets come from `us-gaap:Assets` on the consolidated, undimensioned year-end context. Common dividends and common share repurchases come from the same 10-K instances.
 2. EU G-SIBs, and UK G-SIBs while they were still in the sample: EBA EU-wide Transparency Exercise `tr_oth.csv` files for the 2016-2025 exercises. I use fully loaded CET1 capital, the fully loaded CET1 ratio, total risk exposure amount, fully phased-in leverage ratio, profit attributable to owners of the parent, total equity and total assets.
 3. Sample definition: FSB list of G-SIBs published on 27 November 2025.
 
@@ -23,6 +23,9 @@ EBA amounts are published in EUR million. I store them in euro units in the proc
 - `processed/eba_extract.csv`
 - `processed/gsib_cet1_panel.csv`
 - `processed/gsib_cet1_decomposition.csv`
+- `processed/cet1_decomposition.csv`
+
+The three-way file uses CET1 capital, RWA and total assets. US total assets are the `Assets` tag from the same 10-K XBRL instances. EBA total assets are present from 2018. I treat total assets as a balance-sheet proxy for leverage exposure.
 
 Each panel row keeps the source URL and the extraction date.
 
