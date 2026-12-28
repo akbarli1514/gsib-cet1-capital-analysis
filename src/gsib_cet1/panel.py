@@ -8,7 +8,7 @@ import pandas as pd
 
 from gsib_cet1.config import PROCESSED_DIR
 from gsib_cet1.eba_extract import extract_eba_panel
-from gsib_cet1.sec_extract import fetch_and_extract_us
+from gsib_cet1.sec_extract import fetch_and_extract_us_with_payouts
 
 
 KEEP_COLS = [
@@ -51,14 +51,18 @@ def _add_profitability(df: pd.DataFrame) -> pd.DataFrame:
 
 def build_panel(refresh: bool = True) -> pd.DataFrame:
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
-    us = fetch_and_extract_us()
+    us, payouts = fetch_and_extract_us_with_payouts()
     eu = extract_eba_panel()
-    us["extraction_date"] = date.today().isoformat()
-    eu["extraction_date"] = date.today().isoformat()
+    extraction_date = date.today().isoformat()
+    us["extraction_date"] = extraction_date
+    eu["extraction_date"] = extraction_date
+    payouts["extraction_date"] = extraction_date
     us_path = PROCESSED_DIR / "us_10k_extract.csv"
     eu_path = PROCESSED_DIR / "eba_extract.csv"
+    payout_path = PROCESSED_DIR / "us_payouts.csv"
     us.to_csv(us_path, index=False)
     eu.to_csv(eu_path, index=False)
+    payouts.to_csv(payout_path, index=False)
     panel = pd.concat([us, eu], ignore_index=True, sort=False)
     panel = _add_profitability(panel)
     for col in KEEP_COLS:

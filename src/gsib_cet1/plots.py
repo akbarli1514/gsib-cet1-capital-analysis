@@ -82,6 +82,54 @@ def plot_decomposition(decomp: pd.DataFrame, path: Path | None = None) -> Path:
     return path
 
 
+def plot_payout_vs_rwa(payout_panel: pd.DataFrame, path: Path | None = None) -> Path:
+    _style()
+    path = path or (OUTPUT_DIR / "payout_vs_rwa.png")
+    use = payout_panel.dropna(subset=["payout_ratio", "dlog_rwa", "delta_cet1_ratio"]).copy()
+    fig, axes = plt.subplots(1, 2, figsize=(11.2, 5.4))
+    colors = {
+        "JPM": "#1f4e79",
+        "BAC": "#c47b2b",
+        "C": "#2e7d4f",
+        "GS": "#8c3a3a",
+        "MS": "#5b4b8a",
+        "WFC": "#3d6b8c",
+        "BK": "#6b6b6b",
+        "STT": "#b85c38",
+    }
+    for bank_id, grp in use.groupby("bank_id"):
+        axes[0].scatter(
+            grp["payout_ratio"] * 100,
+            grp["delta_cet1_ratio"] * 100,
+            label=bank_id,
+            color=colors.get(bank_id, "gray"),
+            alpha=0.85,
+        )
+        axes[1].scatter(
+            grp["dlog_rwa"] * 100,
+            grp["delta_cet1_ratio"] * 100,
+            label=bank_id,
+            color=colors.get(bank_id, "gray"),
+            alpha=0.85,
+        )
+    axes[0].axhline(0, color="black", linewidth=0.8)
+    axes[1].axhline(0, color="black", linewidth=0.8)
+    axes[0].set_xlabel("Payout ratio, dividends + buybacks / net income (%)")
+    axes[0].set_ylabel("Change in CET1 ratio (percentage points)")
+    axes[0].set_title("Payout ratio and CET1 change")
+    axes[1].set_xlabel("RWA log growth (log points x 100)")
+    axes[1].set_ylabel("Change in CET1 ratio (percentage points)")
+    axes[1].set_title("RWA growth and CET1 change")
+    axes[0].legend(fontsize=8, frameon=False, ncol=2)
+    axes[1].legend(fontsize=8, frameon=False, ncol=2)
+    fig.suptitle("US G-SIB payout, RWA growth, and CET1 ratio changes")
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def plot_cet1_roe(panel: pd.DataFrame, path: Path | None = None) -> Path:
     _style()
     path = path or (OUTPUT_DIR / "cet1_vs_roe.png")

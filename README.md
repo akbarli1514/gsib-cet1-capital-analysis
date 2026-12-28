@@ -18,7 +18,7 @@ EU and UK figures come from the EBA `tr_oth.csv` files for the 2016-2025 exercis
 
 Profitability is net income divided by average equity (ROE) and average assets (ROA). For the first year of a bank series I use year-end equity or assets. EBA files before the 2021 exercise do not report total equity, so ROE is missing for EU banks in 2015-2019 and for the UK banks in this sample.
 
-Every processed row keeps the source URL and the extraction date (23 December 2026). The source notes are in `data/README.md`.
+Every processed row keeps the source URL and the extraction date (28 December 2026). The source notes are in `data/README.md`.
 
 ## Method
 
@@ -48,6 +48,20 @@ In the 116 bank-years with ROE, the plain OLS slope of ROE on the CET1 ratio (in
 
 I also ran the same ROE check on lagged CET1, so this year's profit is not paired with a CET1 ratio that already includes this year's retained earnings. In 108 bank-years, the bank and year fixed-effects slope of ROE on lagged CET1 (in percentage points) is -0.0033, with an HC1 p-value of 0.33 and a bank-clustered p-value of 0.48. I still do not read that as a clear profitability effect.
 
+## Payout check
+
+I added a US-only check of shareholder payout against RWA growth and the CET1 ratio. For each US G-SIB year I take common dividends and common share buybacks from the same 10-K XBRL instances. The payout ratio is (common dividends + common buybacks) / net income. I then look at the annual change in the CET1 ratio and the log change in RWA. This is the numerator-versus-denominator question in Cohen and Scatigna (2016): a bank can support the ratio by retaining earnings, or it can see the ratio fall when RWA grows.
+
+Tagging is uneven. Wells Fargo and BNY Mellon report `PaymentsOfDividendsCommonStock`. Bank of America and State Street report `DividendsCommonStockCash`. The other banks report a total dividend cash-flow line, so I subtract preferred dividends. Morgan Stanley does not tag `PaymentsForRepurchaseOfCommonStock` in this window, so I use `StockRepurchasedDuringPeriodValue`. The method notes are in `data/README.md`.
+
+The payout file has 88 US bank-years for 2015-2025. After I keep consecutive years and drop Citigroup 2017, when net income was negative, 79 bank-years remain. The mean payout ratio is 86.4% and the median is 82.5%. In 19 of those 79 years, payout exceeded net income. Mean common buybacks across the eight banks fell from USD 13.7 billion in 2019 to USD 3.1 billion in 2020, when the Federal Reserve suspended share repurchases for large banks, and the mean US CET1 ratio rose by 0.78 percentage points in 2020.
+
+The correlation between the payout ratio and the change in the CET1 ratio is -0.53. The correlation between RWA log growth and the CET1 change is -0.42. In the bank fixed-effects regression of the CET1 change on the payout ratio and RWA growth, the payout coefficient is -0.0126 (HC1 p-value 0.00003) and the RWA-growth coefficient is -0.0745 (HC1 p-value 0.0000004). The R-squared is 0.51. A higher payout ratio and faster RWA growth both line up with a weaker CET1 change in this sample. I read that as a descriptive pattern. Eight banks and 79 changes are a small sample, so I treat the regression as a first look at the association.
+
+![Payout, RWA growth, and CET1 changes](outputs/payout_vs_rwa.png)
+
+The payout summary and regression table are in `outputs/payout_vs_rwa.csv`. The extracted cash amounts are in `data/processed/us_payouts.csv`.
+
 ![CET1 trajectories](outputs/cet1_trajectory.png)
 
 ![Numerator and denominator decomposition](outputs/cet1_decomposition.png)
@@ -65,8 +79,10 @@ python3 scripts/run_analysis.py --from-processed
 python3 -m pytest tests -q
 ```
 
-The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the decomposition, the tables and the three charts.
+The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the decomposition, the tables and the four charts.
 
 ## Limitations
 
 The sample is not the full FSB list. US Standardized ratios, US Advanced ratios and EU fully loaded CRR ratios are close cousins, not the same measure. US 10-K tagging is not uniform across banks or years, so the extractor has to choose among holding-company, subsidiary, Standardized, Advanced and transitional facts. EBA coverage stops at year-end 2024 for EU banks and at year-end 2019 for UK banks. ROE uses accounting equity, not CET1 capital. I treat the regressions as a first look, not as a paper result.
+
+The payout check covers the eight US G-SIBs only. The EBA files used here have no comparable public buyback series for the EU and UK banks. Cash-flow dividends and buybacks are amounts paid during the year, while the CET1 ratio is a year-end stock, so the timing of a capital action and the reported ratio can differ. Buybacks in this period were also constrained by CCAR and, later, by the stress capital buffer, including the 2020 repurchase suspension. Those rules limit how freely a bank can choose its payout. The sample is small.

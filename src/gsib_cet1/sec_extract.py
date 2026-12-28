@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import xml.etree.ElementTree as ET
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -42,6 +43,23 @@ EQUITY_TAGS = {
     "stockholdersequityincludingportionattributabletononcontrollinginterest",
 }
 ASSET_TAGS = {"assets"}
+
+# Common cash dividends. PaymentsOfDividendsCommonStock is the preferred
+# cash-flow tag. Several US G-SIBs never use it, so the extractor falls back
+# in the order documented in data/README.md.
+DIVIDEND_COMMON_CASHFLOW_TAGS = {"paymentsofdividendscommonstock"}
+DIVIDEND_COMMON_CASH_TAGS = {"dividendscommonstockcash"}
+DIVIDEND_TOTAL_CASHFLOW_TAGS = {"paymentsofdividends"}
+DIVIDEND_ORDINARY_CASHFLOW_TAGS = {"paymentsofordinarydividends"}
+PREFERRED_DIVIDEND_CASHFLOW_TAGS = {"paymentsofdividendspreferredstockandpreferencestock"}
+PREFERRED_DIVIDEND_CASH_TAGS = {"dividendspreferredstockcash"}
+PREFERRED_DIVIDEND_DECLARED_TAGS = {"dividendspreferredstock"}
+
+# Common share repurchases. PaymentsForRepurchaseOfCommonStock is the
+# preferred cash-flow tag. Morgan Stanley does not use it in this window.
+BUYBACK_CASHFLOW_TAGS = {"paymentsforrepurchaseofcommonstock"}
+BUYBACK_RETIRED_TAGS = {"stockrepurchasedandretiredduringperiodvalue"}
+BUYBACK_PERIOD_TAGS = {"stockrepurchasedduringperiodvalue"}
 
 EXCLUDE_TAG_TOKENS = (
     "required",
@@ -422,44 +440,258 @@ def _coalesce_latest(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def fetch_and_extract_us() -> pd.DataFrame:
-    all_rows: list[dict] = []
+def _duration_days(ctx: dict) -> int | None:
+    start = ctx.get("start")
+    end = ctx.get("end")
+    if not start or not end:
+        return None
+    try:
+        start_d = date.fromisoformat(start)
+        end_d = date.fromisoformat(end)
+    except ValueError:
+        return None
+    return (end_d - start_d).days
+
+
+def _is_annual_duration(ctx: dict) -> bool:
+    days = _duration_days(ctx)
+    return days is not None and days >= 350
+
+
+def _classify_payout(norm: str) -> str | None:
+    if any(tok in norm for tok in EXCLUDE_TAG_TOKENS):
+        return None
+    if norm in DIVIDEND_COMMON_CASHFLOW_TAGS:
+        return "dividends_common_cashflow"
+    if norm in DIVIDEND_COMMON_CASH_TAGS:
+        return "dividends_common_cash"
+    if norm in DIVIDEND_TOTAL_CASHFLOW_TAGS:
+        return "dividends_total_cashflow"
+    if norm in DIVIDEND_ORDINARY_CASHFLOW_TAGS:
+        return "dividends_ordinary_cashflow"
+    if norm in PREFERRED_DIVIDEND_CASHFLOW_TAGS:
+        return "dividends_preferred_cashflow"
+    if norm in PREFERRED_DIVIDEND_CASH_TAGS:
+        return "dividends_preferred_cash"
+    if norm in PREFERRED_DIVIDEND_DECLARED_TAGS:
+        return "dividends_preferred_declared"
+    if norm in BUYBACK_CASHFLOW_TAGS:
+        return "buybacks_cashflow"
+    if norm in BUYBACK_RETIRED_TAGS:
+        return "buybacks_retired"
+    if norm in BUYBACK_PERIOD_TAGS:
+        return "buybacks_period"
+    return None
+
+
+def _pick_payout_fact(candidates: list[dict]) -> dict | None:
+    if not candidates:
+        return None
+    ranked = sorted(
+        candidates,
+        key=lambda fact: (fact["n_dims"], -abs(fact["value"])),
+    )
+    return ranked[0]
+
+
+def _as_outflow(fact: dict | None) -> dict | None:
+    if fact is None:
+        return None
+    out = dict(fact)
+    out["value"] = abs(float(fact["value"]))
+    return out
+
+
+def _select_common_dividends(year_buckets: dict[str, list[dict]]) -> tuple[dict | None, str | None]:
+    common_cf = _as_outflow(_pick_payout_fact(year_buckets.get("dividends_common_cashflow", [])))
+    if common_cf:
+        return common_cf, "PaymentsOfDividendsCommonStock"
+
+    common_cash = _as_outflow(_pick_payout_fact(year_buckets.get("dividends_common_cash", [])))
+    if common_cash:
+        return common_cash, "DividendsCommonStockCash"
+
+    preferred = _as_outflow(
+        _pick_payout_fact(year_buckets.get("dividends_preferred_cashflow", []))
+        or _pick_payout_fact(year_buckets.get("dividends_preferred_cash", []))
+        or _pick_payout_fact(year_buckets.get("dividends_preferred_declared", []))
+    )
+    total_cf = _as_outflow(_pick_payout_fact(year_buckets.get("dividends_total_cashflow", [])))
+    if total_cf and preferred and total_cf["value"] >= preferred["value"]:
+        isolated = dict(total_cf)
+        isolated["value"] = total_cf["value"] - preferred["value"]
+        isolated["tag"] = f"{total_cf['tag']}-preferred"
+        return isolated, "PaymentsOfDividends minus preferred dividends"
+    if total_cf:
+        return total_cf, "PaymentsOfDividends"
+
+    ordinary = _as_outflow(_pick_payout_fact(year_buckets.get("dividends_ordinary_cashflow", [])))
+    if ordinary and preferred and ordinary["value"] >= preferred["value"]:
+        isolated = dict(ordinary)
+        isolated["value"] = ordinary["value"] - preferred["value"]
+        isolated["tag"] = f"{ordinary['tag']}-preferred"
+        return isolated, "PaymentsOfOrdinaryDividends minus preferred dividends"
+    return None, None
+
+
+def _select_common_buybacks(year_buckets: dict[str, list[dict]]) -> tuple[dict | None, str | None]:
+    cashflow = _as_outflow(_pick_payout_fact(year_buckets.get("buybacks_cashflow", [])))
+    if cashflow:
+        return cashflow, "PaymentsForRepurchaseOfCommonStock"
+    retired = _as_outflow(_pick_payout_fact(year_buckets.get("buybacks_retired", [])))
+    if retired:
+        return retired, "StockRepurchasedAndRetiredDuringPeriodValue"
+    period = _as_outflow(_pick_payout_fact(year_buckets.get("buybacks_period", [])))
+    if period:
+        return period, "StockRepurchasedDuringPeriodValue"
+    return None, None
+
+
+def extract_payout_year_rows(path: Path, bank: dict, source_url: str, filing_period: str) -> list[dict]:
+    """Pull annual common dividends and common buybacks from a 10-K instance."""
+    contexts, facts = parse_instance(path)
+    buckets: dict[tuple[int, str], list[dict]] = {}
+    min_year = min(US_FISCAL_YEARS)
+    max_year = max(US_FISCAL_YEARS)
+
+    for fact in facts:
+        ctx = contexts.get(fact["context"])
+        if not ctx:
+            continue
+        date = _year_end(ctx)
+        if not date or not _is_annual_duration(ctx):
+            continue
+        year = int(date[:4])
+        if year < min_year or year > max_year:
+            continue
+        value = _to_float(fact["value"])
+        if value is None:
+            continue
+        kind = _classify_payout(fact["norm"])
+        if kind is None:
+            continue
+        if ctx.get("dims"):
+            continue
+        rec = {
+            "value": value,
+            "tag": fact["tag"],
+            "n_dims": len(ctx.get("dims") or []),
+        }
+        buckets.setdefault((year, kind), []).append(rec)
+
+    rows = []
+    years = sorted({year for year, _kind in buckets})
+    for year in years:
+        year_buckets = {
+            kind: recs for (bucket_year, kind), recs in buckets.items() if bucket_year == year
+        }
+        dividends, dividend_method = _select_common_dividends(year_buckets)
+        buybacks, buyback_method = _select_common_buybacks(year_buckets)
+        if dividends is None and buybacks is None:
+            continue
+        rows.append(
+            {
+                "bank_id": bank["bank_id"],
+                "bank_name": bank["name"],
+                "country": bank["country"],
+                "region": bank["region"],
+                "year": year,
+                "common_dividends": dividends["value"] if dividends else None,
+                "common_buybacks": buybacks["value"] if buybacks else None,
+                "common_dividends_tag": dividends["tag"] if dividends else None,
+                "common_buybacks_tag": buybacks["tag"] if buybacks else None,
+                "dividend_method": dividend_method,
+                "buyback_method": buyback_method,
+                "source": "SEC EDGAR Form 10-K XBRL",
+                "source_url": source_url,
+                "filing_period": filing_period,
+            }
+        )
+    return rows
+
+
+def _coalesce_latest_payouts(df: pd.DataFrame) -> pd.DataFrame:
+    df = df.sort_values(["bank_id", "year", "filing_fiscal_year"])
+    rows = []
+    for (_, _), grp in df.groupby(["bank_id", "year"], sort=False):
+        out = {}
+        for col in grp.columns:
+            valid = grp[col].dropna()
+            out[col] = valid.iloc[-1] if len(valid) else pd.NA
+        rows.append(out)
+    return pd.DataFrame(rows)
+
+
+def _download_us_10k_instance(bank: dict, filing: dict, raw_dir: Path) -> tuple[Path, str, str, int] | None:
+    index_url = filing_index_json_url(filing["index_url"])
+    try:
+        index_json = get_json(index_url, pause=0.2)
+    except Exception:
+        return None
+    form = (index_json.get("filingInfo") or {}).get("type") or ""
+    if form and form != "10-K":
+        return None
+    period = (index_json.get("filingInfo") or {}).get("period") or ""
+    if not period:
+        return None
+    fy = int(period[:4])
+    if fy < 2015 or fy > 2025:
+        return None
+    try:
+        inst_url, period = instance_url_from_index(index_json)
+    except RuntimeError:
+        return None
+    dest = raw_dir / f"{bank['bank_id']}_{period}_{Path(inst_url).name}"
+    if dest.exists() and dest.stat().st_size < 100_000:
+        dest.unlink()
+    download(inst_url, dest, pause=0.25)
+    if dest.stat().st_size < 100_000:
+        print(f"Skip tiny instance {dest.name}")
+        return None
+    return dest, inst_url, period, fy
+
+
+def fetch_and_extract_us_with_payouts() -> tuple[pd.DataFrame, pd.DataFrame]:
+    capital_rows: list[dict] = []
+    payout_rows: list[dict] = []
     raw_dir = RAW_DIR / "sec"
     raw_dir.mkdir(parents=True, exist_ok=True)
     for bank in US_BANKS:
         filings = list_10k_filings(bank["cik"])
         for filing in filings:
-            index_url = filing_index_json_url(filing["index_url"])
-            try:
-                index_json = get_json(index_url, pause=0.2)
-            except Exception:
+            downloaded = _download_us_10k_instance(bank, filing, raw_dir)
+            if downloaded is None:
                 continue
-            form = (index_json.get("filingInfo") or {}).get("type") or ""
-            if form and form != "10-K":
-                continue
-            period = (index_json.get("filingInfo") or {}).get("period") or ""
-            if not period:
-                continue
-            fy = int(period[:4])
-            if fy < 2015 or fy > 2025:
-                continue
-            try:
-                inst_url, period = instance_url_from_index(index_json)
-            except RuntimeError:
-                continue
-            dest = raw_dir / f"{bank['bank_id']}_{period}_{Path(inst_url).name}"
-            if dest.exists() and dest.stat().st_size < 100_000:
-                dest.unlink()
-            download(inst_url, dest, pause=0.25)
-            if dest.stat().st_size < 100_000:
-                print(f"Skip tiny instance {dest.name}")
-                continue
+            dest, inst_url, period, fy = downloaded
             rows = extract_year_rows(dest, bank, inst_url, period)
+            payouts = extract_payout_year_rows(dest, bank, inst_url, period)
             for row in rows:
                 row["filing_fiscal_year"] = fy
-            all_rows.extend(rows)
-            print(f"US {bank['bank_id']} FY{fy}: {len(rows)} year rows from {Path(inst_url).name}")
-    df = pd.DataFrame(all_rows)
-    if df.empty:
+            for row in payouts:
+                row["filing_fiscal_year"] = fy
+            capital_rows.extend(rows)
+            payout_rows.extend(payouts)
+            print(
+                f"US {bank['bank_id']} FY{fy}: {len(rows)} capital rows, "
+                f"{len(payouts)} payout rows from {Path(inst_url).name}"
+            )
+    capital = pd.DataFrame(capital_rows)
+    payouts = pd.DataFrame(payout_rows)
+    if capital.empty:
         raise RuntimeError("No US 10-K rows extracted")
-    return _coalesce_latest(df).reset_index(drop=True)
+    if payouts.empty:
+        raise RuntimeError("No US 10-K payout rows extracted")
+    return (
+        _coalesce_latest(capital).reset_index(drop=True),
+        _coalesce_latest_payouts(payouts).reset_index(drop=True),
+    )
+
+
+def fetch_and_extract_us() -> pd.DataFrame:
+    capital, _payouts = fetch_and_extract_us_with_payouts()
+    return capital
+
+
+def fetch_and_extract_us_payouts() -> pd.DataFrame:
+    _capital, payouts = fetch_and_extract_us_with_payouts()
+    return payouts

@@ -22,7 +22,13 @@ from gsib_cet1.analysis import (  # noqa: E402
 from gsib_cet1.config import OUTPUT_DIR, PROCESSED_DIR  # noqa: E402
 from gsib_cet1.decompose import add_decomposition  # noqa: E402
 from gsib_cet1.panel import build_panel  # noqa: E402
-from gsib_cet1.plots import plot_cet1_roe, plot_cet1_trajectory, plot_decomposition  # noqa: E402
+from gsib_cet1.plots import (  # noqa: E402
+    plot_cet1_roe,
+    plot_cet1_trajectory,
+    plot_decomposition,
+    plot_payout_vs_rwa,
+)
+from gsib_cet1.payout import build_payout_panel, payout_analysis_table  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -41,13 +47,18 @@ def main() -> None:
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
 
     panel_path = PROCESSED_DIR / "gsib_cet1_panel.csv"
+    payout_path = PROCESSED_DIR / "us_payouts.csv"
     if args.from_processed:
         if not panel_path.exists():
             raise FileNotFoundError(f"Processed panel not found: {panel_path}")
+        if not payout_path.exists():
+            raise FileNotFoundError(f"Processed payout file not found: {payout_path}")
         panel = pd.read_csv(panel_path)
+        payouts = pd.read_csv(payout_path)
     else:
         panel = build_panel()
         panel.to_csv(panel_path, index=False)
+        payouts = pd.read_csv(payout_path)
 
     decomp = add_decomposition(panel)
     summary = sample_summary(panel)
@@ -55,6 +66,8 @@ def main() -> None:
     decomp_sum = decomposition_summary(decomp)
     regs = profitability_regressions(panel)
     lagged_regs = lagged_profitability_regressions(panel)
+    payout_panel = build_payout_panel(panel, payouts)
+    payout_table = payout_analysis_table(payout_panel)
 
     if not args.from_processed:
         decomp.to_csv(PROCESSED_DIR / "gsib_cet1_decomposition.csv", index=False)
@@ -63,10 +76,12 @@ def main() -> None:
     decomp_sum.to_csv(OUTPUT_DIR / "decomposition_summary.csv", index=False)
     regs.to_csv(OUTPUT_DIR / "profitability_regressions.csv", index=False)
     lagged_regs.to_csv(OUTPUT_DIR / "profitability_lagged_robustness.csv", index=False)
+    payout_table.to_csv(OUTPUT_DIR / "payout_vs_rwa.csv", index=False)
 
     plot_cet1_trajectory(panel)
     plot_decomposition(decomp)
     plot_cet1_roe(panel)
+    plot_payout_vs_rwa(payout_panel)
 
     print("Panel rows:", len(panel))
     print("Banks:", panel["bank_id"].nunique())
@@ -75,6 +90,7 @@ def main() -> None:
     print(decomp_sum.to_string(index=False))
     print(regs.to_string(index=False))
     print(lagged_regs.to_string(index=False))
+    print(payout_table.to_string(index=False))
 
 
 if __name__ == "__main__":

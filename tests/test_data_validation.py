@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 PANEL = ROOT / "data" / "processed" / "gsib_cet1_panel.csv"
 DECOMP = ROOT / "data" / "processed" / "gsib_cet1_decomposition.csv"
+PAYOUTS = ROOT / "data" / "processed" / "us_payouts.csv"
 
 
 @pytest.fixture(scope="module")
@@ -66,3 +67,29 @@ def test_decomposition_identity_on_processed_file():
     use = decomp.dropna(subset=["decomposition_residual"])
     assert len(use) > 20
     assert use["decomposition_residual"].abs().max() < 1e-10
+
+
+def test_us_payouts_csv_quality():
+    if not PAYOUTS.exists():
+        pytest.skip("US payout extract has not been built yet")
+    payouts = pd.read_csv(PAYOUTS)
+    required = [
+        "bank_id",
+        "year",
+        "common_dividends",
+        "common_buybacks",
+        "source",
+        "source_url",
+        "extraction_date",
+    ]
+    for col in required:
+        assert col in payouts.columns
+    assert payouts["source_url"].str.startswith("http").all()
+    assert payouts["year"].between(2015, 2025).all()
+    assert not payouts.duplicated(["bank_id", "year"]).any()
+    dividends = payouts["common_dividends"].dropna()
+    buybacks = payouts["common_buybacks"].dropna()
+    assert (dividends >= 0).all()
+    assert (buybacks >= 0).all()
+    assert set(payouts["bank_id"]) <= {"JPM", "BAC", "C", "GS", "MS", "WFC", "BK", "STT"}
+    assert payouts["bank_id"].nunique() == 8
