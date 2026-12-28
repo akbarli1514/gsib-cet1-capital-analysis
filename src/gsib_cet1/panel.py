@@ -25,6 +25,7 @@ KEEP_COLS = [
     "net_income",
     "equity",
     "total_assets",
+    "total_assets_tag",
     "roe",
     "roa",
     "roe_basis",

@@ -54,7 +54,7 @@ def plot_cet1_trajectory(panel: pd.DataFrame, path: Path | None = None) -> Path:
 
 def plot_decomposition(decomp: pd.DataFrame, path: Path | None = None) -> Path:
     _style()
-    path = path or (OUTPUT_DIR / "cet1_decomposition.png")
+    path = path or (OUTPUT_DIR / "cet1_capital_rwa_decomposition.png")
     use = decomp.dropna(subset=["numerator_contribution", "denominator_contribution"]).copy()
     bank = (
         use.groupby(["bank_id", "region"], as_index=False)[
@@ -78,6 +78,150 @@ def plot_decomposition(decomp: pd.DataFrame, path: Path | None = None) -> Path:
     fig.tight_layout()
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
+def _diverging_stack(ax, x, series_map, width=0.72):
+    """Stack positive and negative contributions separately so mixed signs stay readable."""
+    pos_bottom = np.zeros(len(x))
+    neg_bottom = np.zeros(len(x))
+    handles = []
+    for label, values, color in series_map:
+        values = np.asarray(values, dtype=float)
+        pos = np.where(values > 0, values, 0.0)
+        neg = np.where(values < 0, values, 0.0)
+        bars_pos = ax.bar(x, pos, width, bottom=pos_bottom, color=color, label=label, zorder=2)
+        ax.bar(x, neg, width, bottom=neg_bottom, color=color, zorder=2)
+        pos_bottom = pos_bottom + pos
+        neg_bottom = neg_bottom + neg
+        handles.append(bars_pos)
+    return handles
+
+
+def plot_three_way_decomposition(decomp: pd.DataFrame, path: Path | None = None) -> Path:
+    """Stacked bars of cumulative CET1 ratio drivers by bank."""
+    _style()
+    path = path or (OUTPUT_DIR / "cet1_decomposition.png")
+    use = decomp.dropna(
+        subset=["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp"]
+    ).copy()
+    us = (
+        use[use["region"] == "US"]
+        .groupby(["bank_id", "bank_name"], as_index=False)[
+            ["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp", "delta_cet1_ratio_pp"]
+        ]
+        .sum()
+        .sort_values("bank_id")
+    )
+    eu = (
+        use[use["region"] == "EU"]
+        .groupby(["bank_id", "bank_name"], as_index=False)[
+            ["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp", "delta_cet1_ratio_pp"]
+        ]
+        .sum()
+        .sort_values("bank_id")
+    )
+
+    n_panels = 1 + int(not eu.empty)
+    fig, axes = plt.subplots(
+        1,
+        n_panels,
+        figsize=(12.4 if n_panels == 2 else 10.6, 6.4),
+        sharey=False,
+    )
+    if n_panels == 1:
+        axes = [axes]
+
+    colors = {
+        "capital": "#1f4e79",
+        "exposure": "#c47b2b",
+        "density": "#2e7d4f",
+    }
+    panels = [
+        (axes[0], us, "US G-SIBs, 2016-2025", "Change from 2015 to 2025"),
+    ]
+    if n_panels == 2:
+        panels.append((axes[1], eu, "EU G-SIBs, 2019-2024", "Change from 2018 to 2024"))
+
+    for ax, bank, title, subtitle in panels:
+        x = np.arange(len(bank))
+        series_map = [
+            ("CET1 capital", bank["capital_contrib_pp"], colors["capital"]),
+            ("Total assets (exposure)", bank["exposure_contrib_pp"], colors["exposure"]),
+            ("RWA density", bank["density_contrib_pp"], colors["density"]),
+        ]
+        _diverging_stack(ax, x, series_map)
+        ax.plot(
+            x,
+            bank["delta_cet1_ratio_pp"],
+            color="black",
+            marker="o",
+            linewidth=1.2,
+            markersize=5,
+            label="CET1 ratio change",
+            zorder=3,
+        )
+        ax.axhline(0, color="black", linewidth=0.8, zorder=1)
+        ax.set_xticks(list(x))
+        ax.set_xticklabels(bank["bank_id"], rotation=0)
+        ax.set_title(f"{title}\n{subtitle}", fontsize=11)
+        ax.set_xlabel("Bank")
+        ymin = min(
+            0.0,
+            float(
+                np.nanmin(
+                    [
+                        bank["capital_contrib_pp"].min(),
+                        bank["exposure_contrib_pp"].min(),
+                        bank["density_contrib_pp"].min(),
+                        bank["delta_cet1_ratio_pp"].min(),
+                        (
+                            bank[["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp"]]
+                            .clip(upper=0)
+                            .sum(axis=1)
+                            .min()
+                        ),
+                    ]
+                )
+            ),
+        )
+        ymax = max(
+            0.0,
+            float(
+                np.nanmax(
+                    [
+                        bank["capital_contrib_pp"].max(),
+                        bank["exposure_contrib_pp"].max(),
+                        bank["density_contrib_pp"].max(),
+                        bank["delta_cet1_ratio_pp"].max(),
+                        (
+                            bank[["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp"]]
+                            .clip(lower=0)
+                            .sum(axis=1)
+                            .max()
+                        ),
+                    ]
+                )
+            ),
+        )
+        pad = 0.18 * max(abs(ymin), abs(ymax), 1.0)
+        ax.set_ylim(ymin - pad, ymax + pad)
+
+    axes[0].set_ylabel("Cumulative contribution (CET1 percentage points)")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="upper center",
+        ncol=4,
+        frameon=False,
+        bbox_to_anchor=(0.5, 1.02),
+    )
+    fig.suptitle("Cumulative CET1 ratio drivers: capital, assets, and RWA density", y=1.08)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=160, bbox_inches="tight")
     plt.close(fig)
     return path
 

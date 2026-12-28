@@ -400,6 +400,7 @@ def extract_year_rows(path: Path, bank: dict, source_url: str, filing_period: st
             "cet1_ratio_tag": ratio["tag"] if ratio else None,
             "cet1_capital_tag": capital["tag"] if capital else None,
             "rwa_tag": rwa["tag"] if rwa else None,
+            "total_assets_tag": assets["tag"] if assets else None,
         }
         if row["cet1_capital"] and row["rwa"]:
             row["cet1_ratio"] = row["cet1_capital"] / row["rwa"]

@@ -28,6 +28,16 @@ If the CET1 ratio is capital divided by RWA, the annual log change splits exactl
 
 That is the accounting identity behind the Basel III capital-adjustment discussion in Cohen and Scatigna (2016). A positive numerator contribution means CET1 capital rose. A negative denominator contribution means RWA rose and pulled the ratio down.
 
+I also split the same ratio change three ways. RWA density is RWA divided by total assets, so
+
+`CET1 ratio = CET1 capital / total assets / RWA density`
+
+and
+
+`d log(CET1 ratio) = d log(CET1 capital) - d log(total assets) - d log(RWA density)`
+
+The capital contribution is `+d log(CET1 capital)`. The exposure contribution is `-d log(total assets)`. The density contribution is `-d log(RWA density)`. The three terms add back to the log change in the ratio. I then map those log contributions into CET1 percentage points by scaling each term by `(change in the CET1 ratio in percentage points) / (log change in the CET1 ratio)` when the log change is not zero. If the log change is zero, I use a Shapley split of the level change. Readers can therefore read the drivers in log points and in CET1 percentage points.
+
 I also run simple OLS regressions of ROE and ROA on the CET1 ratio, with and without bank and year fixed effects. These are descriptive. They are not a causal estimate of the cost of capital.
 
 ## Results
@@ -62,9 +72,27 @@ The correlation between the payout ratio and the change in the CET1 ratio is -0.
 
 The payout summary and regression table are in `outputs/payout_vs_rwa.csv`. The extracted cash amounts are in `data/processed/us_payouts.csv`.
 
+## Three-way CET1 decomposition
+
+I pulled total assets from the live Form 10-K XBRL instances for the eight US G-SIBs. Every US bank-year from 2015 to 2025 has `us-gaap:Assets`. JPMorgan Chase reports USD 4,424,900 million of total assets at year-end 2025. The EBA `tr_oth.csv` files already contain total assets from 2018 onward, so I also compute the three-way split for EU banks in 2019-2024 and for UK banks in 2019. EBA files do not report total assets for 2015-2017, and they do not report the Basel III leverage-exposure amount, so those bank-years stay out of the three-way sample. The usable file has 125 annual changes: 80 US, 42 EU and 3 UK.
+
+The accounting identity holds in the finished file. The largest absolute residual between the log change in the CET1 ratio and the sum of the three log contributions is 6.3e-15. The percentage-point attributions add back to the annual CET1 change.
+
+Across the 80 US changes, the average log change in the CET1 ratio is 0.000087. The average capital contribution is +0.0198, the average exposure contribution is -0.0453, and the average density contribution is +0.0256. In percentage points, the average annual CET1 change is +0.0017. Capital adds +0.27 percentage points, asset growth subtracts 0.60 percentage points, and the fall in RWA density adds +0.34 percentage points. Mean US total assets rise from USD 1,288 billion in 2015 to USD 2,089 billion in 2025. Mean US RWA density falls from 57.4% to 44.2%. In 55 of the 80 US changes, RWA density fell and supported the ratio. Asset growth is the largest absolute driver in 32 of those 80 changes.
+
+The sub-periods are uneven. In 2016-2019 the mean US CET1 change is -0.10 percentage points. In 2020-2021 it is +0.23 percentage points: capital adds +0.80, assets subtract 1.53, and density adds +0.95. The 2020 US mean CET1 increase is 0.78 percentage points, with a large balance-sheet expansion and a sharp drop in RWA density. In 2022-2025 the mean US CET1 change is -0.01 percentage points.
+
+JPMorgan Chase is the clearest US rebuild. Its CET1 ratio rises by 2.59 percentage points from 2015 to 2025. The cumulative capital contribution is +6.87 percentage points, asset growth contributes -8.41 percentage points, and lower RWA density contributes +4.13 percentage points. Citigroup and Wells Fargo are the two US banks whose cumulative capital contribution is negative. For Citigroup the ratio falls by 1.42 percentage points even though lower density contributes +5.47 percentage points.
+
+EU banks with total assets show a different mix. Across 42 changes from 2019 to 2024, the mean CET1 increase is 0.16 percentage points. Capital adds +0.39, assets subtract 0.50, and density adds +0.26. Groupe Credit Agricole and Societe Generale account for much of the EU increase. Deutsche Bank is almost unchanged over that window.
+
+![Cumulative CET1 ratio drivers](outputs/cet1_decomposition.png)
+
+The bank-year file is `data/processed/cet1_decomposition.csv`. The bank and sub-period table is `outputs/cet1_decomposition_summary.csv`. The earlier numerator-versus-RWA chart is still in `outputs/cet1_capital_rwa_decomposition.png`.
+
 ![CET1 trajectories](outputs/cet1_trajectory.png)
 
-![Numerator and denominator decomposition](outputs/cet1_decomposition.png)
+![Numerator and denominator decomposition](outputs/cet1_capital_rwa_decomposition.png)
 
 ![CET1 and ROE](outputs/cet1_vs_roe.png)
 
@@ -79,10 +107,12 @@ python3 scripts/run_analysis.py --from-processed
 python3 -m pytest tests -q
 ```
 
-The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the decomposition, the tables and the four charts.
+The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the two-way decomposition, the three-way decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the summary table and the stacked-bar chart from `data/processed/gsib_cet1_panel.csv` without calling SEC or EBA.
 
 ## Limitations
 
 The sample is not the full FSB list. US Standardized ratios, US Advanced ratios and EU fully loaded CRR ratios are close cousins, not the same measure. US 10-K tagging is not uniform across banks or years, so the extractor has to choose among holding-company, subsidiary, Standardized, Advanced and transitional facts. EBA coverage stops at year-end 2024 for EU banks and at year-end 2019 for UK banks. ROE uses accounting equity, not CET1 capital. I treat the regressions as a first look, not as a paper result.
 
 The payout check covers the eight US G-SIBs only. The EBA files used here have no comparable public buyback series for the EU and UK banks. Cash-flow dividends and buybacks are amounts paid during the year, while the CET1 ratio is a year-end stock, so the timing of a capital action and the reported ratio can differ. Buybacks in this period were also constrained by CCAR and, later, by the stress capital buffer, including the 2020 repurchase suspension. Those rules limit how freely a bank can choose its payout. The sample is small.
+
+The three-way split uses total assets as a public balance-sheet proxy for Basel III Tier 1 leverage exposure. Leverage exposure also includes off-balance-sheet items and regulatory adjustments, so the exposure and density terms are not the same as a leverage-ratio decomposition. US RWA is the Standardized or Advanced figure that matches the CET1 ratio in that filing. EU and UK RWA is the fully loaded total risk exposure amount. Those RWA bases are close, not identical. EBA total assets start in 2018, so the EU three-way window is shorter than the US window, and the UK window is a single year.
