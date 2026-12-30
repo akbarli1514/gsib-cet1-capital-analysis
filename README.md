@@ -90,6 +90,28 @@ EU banks with total assets show a different mix. Across 42 changes from 2019 to 
 
 The bank-year file is `data/processed/cet1_decomposition.csv`. The bank and sub-period table is `outputs/cet1_decomposition_summary.csv`. The earlier numerator-versus-RWA chart is still in `outputs/cet1_capital_rwa_decomposition.png`.
 
+## Leverage exposure instead of total assets
+
+I kept the total-assets split and added a second US split that uses the Basel III supplementary leverage exposure. I took the figures from the same Form 10-K XBRL instances. Seven banks tag the SLR denominator directly. The tag names differ: `TotalLeverageExposure`, `SupplementaryLeverageRatioLeverageExposure`, `LeverageExposureforSLRPurposes`, `SupplementaryLeverageExposure` and `SupplementalLeverageExposure`. I keep the holding-company fact. Where a later filing restates an earlier year, I keep the later figure.
+
+Citigroup tags the exposure from 2015. JPMorgan Chase and Goldman Sachs tag it from 2017. Bank of America, Morgan Stanley, Wells Fargo and BNY Mellon tag it from 2018. State Street prints an SLR table in the 10-K, but the XBRL instance does not tag the ratio or the exposure, so State Street stays out of this split. The extract has 61 tagged bank-years. After I keep consecutive years, 54 annual changes remain.
+
+JPMorgan Chase reports total leverage exposure of USD 5,302,001 million and an SLR of 5.8% at year-end 2025. The tagged XBRL figures match that table. Tier 1 capital of USD 307,630 million divided by the tagged exposure is 5.80%. Across the 61 tagged bank-years, the largest gap between Tier 1 capital / exposure and the tagged SLR is 4.9 basis points.
+
+The identity is the same as the total-assets split, with leverage exposure in place of total assets. RWA density is now RWA divided by leverage exposure. The largest absolute residual in the finished file is 4.9e-15.
+
+Across the 54 changes, the average log change in the CET1 ratio is 0.0020. The average capital contribution is +0.0257, the average exposure contribution is -0.0450, and the average density contribution is +0.0213. In percentage points, the average annual CET1 change is +0.02. Capital adds +0.36 percentage points, growth in leverage exposure subtracts 0.61 percentage points, and the fall in RWA density adds +0.28 percentage points. In 35 of the 54 changes, RWA density fell and supported the ratio. Growth in leverage exposure is the largest absolute driver in 23 of those 54 changes.
+
+I compared the two US splits on the same 54 bank-years. The capital term is the same, +0.36 percentage points. With total assets, the exposure term is -0.74 percentage points and the density term is +0.40 percentage points. With leverage exposure, the exposure drag is smaller and the density support is smaller. The CET1 ratio change is the same in both splits. The mix of the two denominator terms changes because leverage exposure grows more slowly than total assets in this window, and because leverage exposure is a quarterly average that includes off-balance-sheet items.
+
+The tagged exposure exceeds year-end total assets in 52 of the 61 bank-years. BNY Mellon is the exception in every tagged year. It is a custody bank and can exclude qualifying central-bank deposits from the SLR denominator. Bank of America in 2020 is the other exception: tagged exposure is USD 2,786 billion and year-end assets are USD 2,820 billion. I leave those rows in the file.
+
+JPMorgan Chase is again a clear rebuild on this shorter window. From 2017 to 2025 its CET1 ratio rises by 2.33 percentage points. The cumulative capital contribution is +6.33 percentage points, growth in leverage exposure contributes -6.90 percentage points, and lower RWA density contributes +2.90 percentage points. On the same years, the total-assets split assigns -7.50 percentage points to asset growth and +3.50 percentage points to density.
+
+![US CET1 drivers with total assets and leverage exposure](outputs/cet1_leverage_vs_assets.png)
+
+The leverage extract is `data/processed/us_leverage_exposure.csv`. Each row keeps the source URL and the extraction date (30 December 2026). The bank-year split is `data/processed/cet1_leverage_decomposition.csv`. The summary table is `outputs/cet1_leverage_decomposition_summary.csv`. The comparison table is `outputs/cet1_leverage_vs_assets_summary.csv`.
+
 ![CET1 trajectories](outputs/cet1_trajectory.png)
 
 ![Numerator and denominator decomposition](outputs/cet1_capital_rwa_decomposition.png)
@@ -107,7 +129,7 @@ python3 scripts/run_analysis.py --from-processed
 python3 -m pytest tests -q
 ```
 
-The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the two-way decomposition, the three-way decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the summary table and the stacked-bar chart from `data/processed/gsib_cet1_panel.csv` without calling SEC or EBA.
+The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the US leverage-exposure extract, the two-way decomposition, the three-way decomposition, the leverage-exposure decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the leverage-exposure file, the summary tables and the charts from the processed CSVs without calling SEC or EBA.
 
 ## Limitations
 
@@ -115,4 +137,4 @@ The sample is not the full FSB list. US Standardized ratios, US Advanced ratios 
 
 The payout check covers the eight US G-SIBs only. The EBA files used here have no comparable public buyback series for the EU and UK banks. Cash-flow dividends and buybacks are amounts paid during the year, while the CET1 ratio is a year-end stock, so the timing of a capital action and the reported ratio can differ. Buybacks in this period were also constrained by CCAR and, later, by the stress capital buffer, including the 2020 repurchase suspension. Those rules limit how freely a bank can choose its payout. The sample is small.
 
-The three-way split uses total assets as a public balance-sheet proxy for Basel III Tier 1 leverage exposure. Leverage exposure also includes off-balance-sheet items and regulatory adjustments, so the exposure and density terms are not the same as a leverage-ratio decomposition. US RWA is the Standardized or Advanced figure that matches the CET1 ratio in that filing. EU and UK RWA is the fully loaded total risk exposure amount. Those RWA bases are close, not identical. EBA total assets start in 2018, so the EU three-way window is shorter than the US window, and the UK window is a single year.
+The three-way split uses total assets as a public balance-sheet proxy for Basel III leverage exposure. I keep that split. The additional US split uses the tagged supplementary leverage exposure. That exposure is a quarterly average, and it includes off-balance-sheet items. It is still a different object from year-end total assets. State Street does not tag the SLR denominator in the 10-K XBRL, so the leverage split covers seven US banks. Tagging starts in 2015 for Citigroup, in 2017 for JPMorgan Chase and Goldman Sachs, and in 2018 for the other four banks. US RWA is the Standardized or Advanced figure that matches the CET1 ratio in that filing. EU and UK RWA is the fully loaded total risk exposure amount. Those RWA bases are close, and they are not identical. EBA total assets start in 2018, so the EU three-way window is shorter than the US window, and the UK window is a single year. The EBA files used here do not report the Basel III leverage-exposure amount.

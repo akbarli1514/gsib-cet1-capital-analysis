@@ -22,14 +22,19 @@ from gsib_cet1.analysis import (  # noqa: E402
 from gsib_cet1.config import OUTPUT_DIR, PROCESSED_DIR  # noqa: E402
 from gsib_cet1.decompose import (  # noqa: E402
     add_decomposition,
+    add_leverage_exposure_decomposition,
     add_three_way_decomposition,
+    leverage_exposure_decomposition_summary,
+    overlapping_driver_comparison,
     three_way_decomposition_summary,
 )
+from gsib_cet1.leverage import build_us_leverage_panel, load_us_leverage_exposure  # noqa: E402
 from gsib_cet1.panel import build_panel  # noqa: E402
 from gsib_cet1.plots import (  # noqa: E402
     plot_cet1_roe,
     plot_cet1_trajectory,
     plot_decomposition,
+    plot_leverage_vs_assets_decomposition,
     plot_payout_vs_rwa,
     plot_three_way_decomposition,
 )
@@ -42,8 +47,8 @@ def parse_args() -> argparse.Namespace:
         "--from-processed",
         action="store_true",
         help=(
-            "Load data/processed/gsib_cet1_panel.csv and us_payouts.csv "
-            "instead of rebuilding the panel from SEC and EBA source files."
+            "Load data/processed/gsib_cet1_panel.csv, us_payouts.csv and "
+            "us_leverage_exposure.csv instead of rebuilding from SEC and EBA source files."
         ),
     )
     return parser.parse_args()
@@ -56,24 +61,32 @@ def main() -> None:
 
     panel_path = PROCESSED_DIR / "gsib_cet1_panel.csv"
     payout_path = PROCESSED_DIR / "us_payouts.csv"
+    leverage_path = PROCESSED_DIR / "us_leverage_exposure.csv"
     if args.from_processed:
         if not panel_path.exists():
             raise FileNotFoundError(f"Processed panel not found: {panel_path}")
         if not payout_path.exists():
             raise FileNotFoundError(f"Processed payout file not found: {payout_path}")
+        if not leverage_path.exists():
+            raise FileNotFoundError(f"Processed leverage file not found: {leverage_path}")
         panel = pd.read_csv(panel_path)
         payouts = pd.read_csv(payout_path)
+        leverage = load_us_leverage_exposure(panel)
     else:
         panel = build_panel()
         panel.to_csv(panel_path, index=False)
         payouts = pd.read_csv(payout_path)
+        leverage = build_us_leverage_panel(panel, refresh=True)
 
     decomp = add_decomposition(panel)
     three_way = add_three_way_decomposition(panel)
+    leverage_decomp = add_leverage_exposure_decomposition(panel, leverage)
     summary = sample_summary(panel)
     banks = bank_window_summary(panel)
     decomp_sum = decomposition_summary(decomp)
     three_way_sum = three_way_decomposition_summary(three_way)
+    leverage_sum = leverage_exposure_decomposition_summary(leverage_decomp)
+    driver_compare = overlapping_driver_comparison(three_way, leverage_decomp)
     regs = profitability_regressions(panel)
     lagged_regs = lagged_profitability_regressions(panel)
     payout_panel = build_payout_panel(panel, payouts)
@@ -84,10 +97,13 @@ def main() -> None:
     # The three-way file is derived from the panel, so --from-processed rebuilds
     # it offline from gsib_cet1_panel.csv without calling SEC or EBA.
     three_way.to_csv(PROCESSED_DIR / "cet1_decomposition.csv", index=False)
+    leverage_decomp.to_csv(PROCESSED_DIR / "cet1_leverage_decomposition.csv", index=False)
     summary.to_csv(OUTPUT_DIR / "sample_summary.csv", index=False)
     banks.to_csv(OUTPUT_DIR / "bank_window_summary.csv", index=False)
     decomp_sum.to_csv(OUTPUT_DIR / "decomposition_summary.csv", index=False)
     three_way_sum.to_csv(OUTPUT_DIR / "cet1_decomposition_summary.csv", index=False)
+    leverage_sum.to_csv(OUTPUT_DIR / "cet1_leverage_decomposition_summary.csv", index=False)
+    driver_compare.to_csv(OUTPUT_DIR / "cet1_leverage_vs_assets_summary.csv", index=False)
     regs.to_csv(OUTPUT_DIR / "profitability_regressions.csv", index=False)
     lagged_regs.to_csv(OUTPUT_DIR / "profitability_lagged_robustness.csv", index=False)
     payout_table.to_csv(OUTPUT_DIR / "payout_vs_rwa.csv", index=False)
@@ -95,6 +111,7 @@ def main() -> None:
     plot_cet1_trajectory(panel)
     plot_decomposition(decomp)
     plot_three_way_decomposition(three_way)
+    plot_leverage_vs_assets_decomposition(driver_compare)
     plot_cet1_roe(panel)
     plot_payout_vs_rwa(payout_panel)
 
@@ -110,6 +127,14 @@ def main() -> None:
         float(usable["decomposition_residual"].abs().max()) if len(usable) else float("nan"),
     )
     print(three_way_sum[three_way_sum["block"].isin(["region", "all"])].to_string(index=False))
+    usable_lev = leverage_decomp.dropna(subset=["decomposition_residual"])
+    print("Leverage-exposure changes:", len(usable_lev))
+    print(
+        "Max abs leverage-exposure residual:",
+        float(usable_lev["decomposition_residual"].abs().max()) if len(usable_lev) else float("nan"),
+    )
+    print(driver_compare.to_string(index=False))
+    print(leverage_sum[leverage_sum["block"].isin(["region", "all"])].to_string(index=False))
     print(regs.to_string(index=False))
     print(lagged_regs.to_string(index=False))
     print(payout_table.to_string(index=False))

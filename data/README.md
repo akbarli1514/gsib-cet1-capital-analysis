@@ -4,7 +4,7 @@ I built the panel from public regulatory and accounting disclosures. I did not f
 
 ## Sources
 
-1. US G-SIBs: SEC EDGAR Form 10-K XBRL instance documents for JPMorgan Chase, Bank of America, Citigroup, Goldman Sachs, Morgan Stanley, Wells Fargo, BNY Mellon and State Street. Filing indexes come from the EDGAR company atom feeds. I take the holding-company figure and, where both are tagged, the Basel III Standardized approach. Total assets come from `us-gaap:Assets` on the consolidated, undimensioned year-end context. Common dividends and common share repurchases come from the same 10-K instances.
+1. US G-SIBs: SEC EDGAR Form 10-K XBRL instance documents for JPMorgan Chase, Bank of America, Citigroup, Goldman Sachs, Morgan Stanley, Wells Fargo, BNY Mellon and State Street. Filing indexes come from the EDGAR company atom feeds. I take the holding-company figure and, where both are tagged, the Basel III Standardized approach. Total assets come from `us-gaap:Assets` on the consolidated, undimensioned year-end context. Common dividends and common share repurchases come from the same 10-K instances. Supplementary leverage exposure comes from the holding-company SLR denominator tagged in those instances.
 2. EU G-SIBs, and UK G-SIBs while they were still in the sample: EBA EU-wide Transparency Exercise `tr_oth.csv` files for the 2016-2025 exercises. I use fully loaded CET1 capital, the fully loaded CET1 ratio, total risk exposure amount, fully phased-in leverage ratio, profit attributable to owners of the parent, total equity and total assets.
 3. Sample definition: FSB list of G-SIBs published on 27 November 2025.
 
@@ -24,8 +24,12 @@ EBA amounts are published in EUR million. I store them in euro units in the proc
 - `processed/gsib_cet1_panel.csv`
 - `processed/gsib_cet1_decomposition.csv`
 - `processed/cet1_decomposition.csv`
+- `processed/us_leverage_exposure.csv`
+- `processed/cet1_leverage_decomposition.csv`
 
 The three-way file uses CET1 capital, RWA and total assets. US total assets are the `Assets` tag from the same 10-K XBRL instances. EBA total assets are present from 2018. I treat total assets as a balance-sheet proxy for leverage exposure.
+
+The leverage-exposure file keeps the tagged SLR denominator, the tagged SLR, Tier 1 capital, and the source URL. Citigroup starts in 2015. JPMorgan Chase and Goldman Sachs start in 2017. Bank of America, Morgan Stanley, Wells Fargo and BNY Mellon start in 2018. State Street does not tag the SLR or the exposure in these XBRL instances. I do not fill that gap from the printed 10-K table. The leverage decomposition uses CET1 capital, RWA and the tagged exposure.
 
 Each panel row keeps the source URL and the extraction date.
 
@@ -48,6 +52,22 @@ Common share repurchases, in order:
 3. `StockRepurchasedDuringPeriodValue`. Morgan Stanley does not tag `PaymentsForRepurchaseOfCommonStock` in this window. Its cash-flow repurchase line also includes employee tax withholding, so I use the common-stock repurchase amount from the equity statement.
 
 The payout file keeps the tag or method used for each bank-year.
+
+## US leverage exposure tags
+
+I take holding-company year-end facts. I skip subsidiary facts and Tier 1 component lines.
+
+Direct exposure tags, as used by the banks in this sample:
+
+1. `TotalLeverageExposure`, used by JPMorgan Chase, Citigroup and Wells Fargo.
+2. `SupplementaryLeverageRatioLeverageExposure`, used by Bank of America.
+3. `SupplementaryLeverageExposure`, used by Goldman Sachs.
+4. `SupplementalLeverageExposure`, used by Morgan Stanley.
+5. `LeverageExposureforSLRPurposes`, used by BNY Mellon.
+
+If a direct exposure tag is missing and both Tier 1 capital and the SLR are tagged, I can recover exposure as Tier 1 capital divided by the SLR. In this extract every tagged exposure comes from a direct tag. I also keep `SupplementaryLeverageRatio` and `TierOneRiskBasedCapital` so the tagged SLR can be checked against Tier 1 capital divided by exposure.
+
+The SLR denominator is a quarterly average. Year-end `Assets` is a point-in-time balance-sheet total. BNY Mellon can exclude qualifying central-bank deposits from the SLR denominator, so its tagged exposure can sit below year-end assets.
 
 ## Reproduction
 

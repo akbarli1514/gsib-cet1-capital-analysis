@@ -16,6 +16,13 @@ A three-way split uses total assets A and RWA density d = RWA / A:
     d log(r) = d log(C) - d log(A) - d log(d)
 
 The three terms are the capital, exposure and density contributions.
+
+The same identity can use Basel III supplementary leverage exposure E in place
+of total assets:
+
+    r = C / E / (RWA / E)
+
+    d log(r) = d log(C) - d log(E) - d log(RWA / E)
 """
 
 from __future__ import annotations
@@ -405,6 +412,137 @@ def add_three_way_decomposition(panel: pd.DataFrame) -> pd.DataFrame:
                 out["total_assets_lag"] = float("nan")
             rows.append(out)
             prev = rec
+    return pd.DataFrame(rows)
+
+
+LEVERAGE_SUBPERIODS = THREE_WAY_SUBPERIODS
+
+
+def add_leverage_exposure_decomposition(
+    panel: pd.DataFrame,
+    leverage: pd.DataFrame,
+) -> pd.DataFrame:
+    """US three-way CET1 split using SLR leverage exposure instead of total assets."""
+    us = panel[panel["region"] == "US"].copy()
+    keep = [
+        "bank_id",
+        "year",
+        "leverage_exposure",
+        "leverage_exposure_tag",
+        "leverage_exposure_method",
+        "supplementary_leverage_ratio",
+        "tier1_capital",
+        "implied_slr",
+        "slr_reconciliation_gap",
+        "source_url",
+        "extraction_date",
+        "coverage_note",
+    ]
+    lev = leverage[[col for col in keep if col in leverage.columns]].copy()
+    merged = us.merge(lev, on=["bank_id", "year"], how="left", suffixes=("", "_lev"))
+    if "source_url_lev" in merged.columns:
+        merged["source_url"] = merged["source_url_lev"].fillna(merged["source_url"])
+    if "extraction_date_lev" in merged.columns:
+        merged["extraction_date"] = merged["extraction_date_lev"].fillna(merged["extraction_date"])
+    work = merged.copy()
+    work["total_assets"] = work["leverage_exposure"]
+    work["total_assets_tag"] = work.get("leverage_exposure_tag")
+    decomp = add_three_way_decomposition(work)
+    extra_cols = [
+        "bank_id",
+        "year",
+        "leverage_exposure",
+        "leverage_exposure_tag",
+        "leverage_exposure_method",
+        "supplementary_leverage_ratio",
+        "tier1_capital",
+        "implied_slr",
+        "slr_reconciliation_gap",
+        "total_assets",
+        "coverage_note",
+    ]
+    extra = merged[[col for col in extra_cols if col in merged.columns]].rename(
+        columns={"total_assets": "on_balance_sheet_assets", "coverage_note": "leverage_coverage_note"}
+    )
+    out = decomp.drop(columns=["total_assets", "total_assets_tag", "total_assets_lag"], errors="ignore")
+    out = out.merge(extra, on=["bank_id", "year"], how="left")
+    if "leverage_coverage_note" not in out.columns:
+        out["leverage_coverage_note"] = pd.NA
+    lag = extra.rename(
+        columns={
+            "year": "year_lag",
+            "leverage_exposure": "leverage_exposure_lag",
+            "on_balance_sheet_assets": "on_balance_sheet_assets_lag",
+        }
+    )[["bank_id", "year_lag", "leverage_exposure_lag"]]
+    out = out.merge(lag, on=["bank_id", "year_lag"], how="left")
+    out["rwa_density_t"] = [
+        rwa_density(rwa, exposure)
+        for rwa, exposure in zip(out["rwa"], out["leverage_exposure"])
+    ]
+    out["rwa_density_lag"] = [
+        rwa_density(rwa, exposure)
+        for rwa, exposure in zip(out["rwa_lag"], out["leverage_exposure_lag"])
+    ]
+    out["delta_log_leverage_exposure"] = out["delta_log_total_assets"]
+    out["coverage_note"] = out["leverage_coverage_note"].fillna(
+        "US 10-K XBRL: CET1 capital and RWA from the selected approach; "
+        "exposure is the Basel III supplementary leverage exposure."
+    )
+    out["decomposition_basis"] = "leverage_exposure"
+    return out.drop(columns=["delta_log_total_assets", "leverage_coverage_note"], errors="ignore")
+
+
+def leverage_exposure_decomposition_summary(decomp: pd.DataFrame) -> pd.DataFrame:
+    """Bank and US totals for the leverage-exposure three-way split."""
+    summary = three_way_decomposition_summary(decomp)
+    summary["coverage_note"] = (
+        "US G-SIBs. Exposure is the Basel III supplementary leverage exposure "
+        "from Form 10-K XBRL. State Street does not tag the SLR denominator. "
+        "Coverage starts when each bank first tags the exposure."
+    )
+    summary["decomposition_basis"] = "leverage_exposure"
+    return summary
+
+
+def overlapping_driver_comparison(
+    asset_decomp: pd.DataFrame,
+    leverage_decomp: pd.DataFrame,
+) -> pd.DataFrame:
+    """Mean asset-based and exposure-based drivers on the same US bank-years."""
+    asset = asset_decomp.dropna(
+        subset=["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp"]
+    ).copy()
+    lev = leverage_decomp.dropna(
+        subset=["capital_contrib_pp", "exposure_contrib_pp", "density_contrib_pp"]
+    ).copy()
+    keys = ["bank_id", "year"]
+    overlap = lev[keys].merge(asset[keys], on=keys, how="inner")
+    asset_use = asset.merge(overlap, on=keys, how="inner")
+    lev_use = lev.merge(overlap, on=keys, how="inner")
+
+    def _block(basis: str, grp: pd.DataFrame) -> dict:
+        return {
+            "decomposition_basis": basis,
+            "n_changes": int(len(grp)),
+            "n_banks": int(grp["bank_id"].nunique()) if len(grp) else 0,
+            "year_start": int(grp["year"].min()) if len(grp) else pd.NA,
+            "year_end": int(grp["year"].max()) if len(grp) else pd.NA,
+            "mean_delta_cet1_ratio_pp": float(grp["delta_cet1_ratio_pp"].mean()) if len(grp) else float("nan"),
+            "mean_capital_contrib_pp": float(grp["capital_contrib_pp"].mean()) if len(grp) else float("nan"),
+            "mean_exposure_contrib_pp": float(grp["exposure_contrib_pp"].mean()) if len(grp) else float("nan"),
+            "mean_density_contrib_pp": float(grp["density_contrib_pp"].mean()) if len(grp) else float("nan"),
+            "mean_delta_log_cet1_ratio": float(grp["delta_log_cet1_ratio"].mean()) if len(grp) else float("nan"),
+            "mean_capital_contrib": float(grp["capital_contrib"].mean()) if len(grp) else float("nan"),
+            "mean_exposure_contrib": float(grp["exposure_contrib"].mean()) if len(grp) else float("nan"),
+            "mean_density_contrib": float(grp["density_contrib"].mean()) if len(grp) else float("nan"),
+            "max_abs_log_residual": float(grp["decomposition_residual"].abs().max()) if len(grp) else float("nan"),
+        }
+
+    rows = [
+        _block("total_assets_overlap", asset_use),
+        _block("leverage_exposure", lev_use),
+    ]
     return pd.DataFrame(rows)
 
 

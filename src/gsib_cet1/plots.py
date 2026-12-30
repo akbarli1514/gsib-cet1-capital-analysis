@@ -226,6 +226,50 @@ def plot_three_way_decomposition(decomp: pd.DataFrame, path: Path | None = None)
     return path
 
 
+def plot_leverage_vs_assets_decomposition(
+    comparison: pd.DataFrame,
+    path: Path | None = None,
+) -> Path:
+    """Compare mean CET1 drivers under total assets and SLR leverage exposure."""
+    _style()
+    path = path or (OUTPUT_DIR / "cet1_leverage_vs_assets.png")
+    labels = {
+        "total_assets_overlap": "Total assets",
+        "leverage_exposure": "SLR leverage exposure",
+    }
+    use = comparison.copy()
+    use["label"] = use["decomposition_basis"].map(labels).fillna(use["decomposition_basis"])
+    fig, ax = plt.subplots(figsize=(9.6, 5.8))
+    x = np.arange(len(use))
+    width = 0.24
+    ax.bar(x - width, use["mean_capital_contrib_pp"], width, label="CET1 capital", color="#1f4e79")
+    ax.bar(x, use["mean_exposure_contrib_pp"], width, label="Exposure", color="#c47b2b")
+    ax.bar(x + width, use["mean_density_contrib_pp"], width, label="RWA density", color="#2e7d4f")
+    ax.plot(
+        x,
+        use["mean_delta_cet1_ratio_pp"],
+        color="black",
+        marker="o",
+        linewidth=1.2,
+        label="CET1 ratio change",
+    )
+    ax.axhline(0, color="black", linewidth=0.8)
+    ax.set_xticks(list(x))
+    ax.set_xticklabels(use["label"])
+    ax.set_ylabel("Mean annual contribution (CET1 percentage points)")
+    n_changes = int(use["n_changes"].iloc[0]) if len(use) else 0
+    ax.set_title(
+        "US CET1 drivers on the same bank-years:\n"
+        f"total assets versus supplementary leverage exposure ({n_changes} changes)"
+    )
+    ax.legend(frameon=False)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def plot_payout_vs_rwa(payout_panel: pd.DataFrame, path: Path | None = None) -> Path:
     _style()
     path = path or (OUTPUT_DIR / "payout_vs_rwa.png")
