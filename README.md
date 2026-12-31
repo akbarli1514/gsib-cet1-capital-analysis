@@ -112,6 +112,22 @@ JPMorgan Chase is again a clear rebuild on this shorter window. From 2017 to 202
 
 The leverage extract is `data/processed/us_leverage_exposure.csv`. Each row keeps the source URL and the extraction date (30 December 2026). The bank-year split is `data/processed/cet1_leverage_decomposition.csv`. The summary table is `outputs/cet1_leverage_decomposition_summary.csv`. The comparison table is `outputs/cet1_leverage_vs_assets_summary.csv`.
 
+## Advanced vs Standardized RWA and the output floor
+
+I compare the two CET1 RWA totals that US Advanced-approaches banks already disclose. I take holding-company Standardized and Advanced RWA from the same Form 10-K XBRL instances. I keep a bank-year only when both approaches are tagged. Where a later filing restates an earlier year, I keep the later figure.
+
+The Collins Amendment makes the higher of the two RWA totals binding. That is in effect a 100% floor. Basel III's final reform instead floors internal-model RWA at 72.5% of Standardized RWA. For each tagged bank-year I compute Advanced RWA, Standardized RWA, the ratio Advanced/Standardized, which approach binds, the CET1 ratio under each approach, and the hypothetical RWA under a 72.5% floor, `max(Advanced, 0.725 x Standardized)`. I also flag whether that 72.5% floor would sit above Advanced RWA. I read the Advanced/Standardized ratio as a public indicator of how much internal models lower measured risk. It is a measurement-layer comparison of RWA.
+
+Seven of the eight US G-SIBs tag both approaches in at least one year. The extract has 74 bank-years. JPMorgan Chase, Bank of America, Goldman Sachs, Wells Fargo, BNY Mellon and State Street cover 2015-2025. Citigroup tags both approaches from 2018. Morgan Stanley tags one holding-company RWA total in most of these instances, and it does not tag both approaches for the same year, so Morgan Stanley stays out of this check. I do not fill that gap from the printed 10-K table.
+
+JPMorgan Chase reports Standardized RWA of USD 1,981,692 million and Advanced RWA of USD 2,045,249 million at year-end 2025. CET1 capital is USD 288,469 million under both approaches. The Standardized CET1 ratio is 14.56% against the tagged 14.6%. The Advanced CET1 ratio is 14.10% against the tagged 14.1%. Advanced RWA is higher, so the Advanced approach binds for JPMorgan Chase in 2025. Across the 55 bank-years with a tagged CET1 ratio, the largest gap between CET1 capital / RWA and the tagged ratio is 4.9 basis points.
+
+The Advanced/Standardized ratio ranges from 0.859 to 1.155. The low is Wells Fargo in 2025. The high is BNY Mellon in 2016. The median is 0.976. Standardized RWA is higher in 48 of the 74 bank-years. Advanced RWA is higher in 26. Wells Fargo stays below 1.0 in every tagged year. The 72.5% floor would not bind against Advanced RWA in any of the 74 bank-years. The lowest ratio, 0.859, is still above 0.725. In this sample the Collins rule is the tighter public constraint. A 72.5% floor applied to these totals would not raise Advanced RWA.
+
+![Advanced RWA relative to Standardized RWA](outputs/advanced_vs_standardized_rwa.png)
+
+The bank-year file is `data/processed/us_advanced_standardized_rwa.csv`. Each row keeps the source URL and the extraction date (31 December 2026). The same table is in `outputs/advanced_vs_standardized_rwa.csv`.
+
 ![CET1 trajectories](outputs/cet1_trajectory.png)
 
 ![Numerator and denominator decomposition](outputs/cet1_capital_rwa_decomposition.png)
@@ -129,7 +145,7 @@ python3 scripts/run_analysis.py --from-processed
 python3 -m pytest tests -q
 ```
 
-The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the US leverage-exposure extract, the two-way decomposition, the three-way decomposition, the leverage-exposure decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the leverage-exposure file, the summary tables and the charts from the processed CSVs without calling SEC or EBA.
+The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the US leverage-exposure extract, the US Advanced and Standardized RWA extract, the two-way decomposition, the three-way decomposition, the leverage-exposure decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the leverage-exposure file, the output-floor table, the summary tables and the charts from the processed CSVs without calling SEC or EBA.
 
 ## Limitations
 
@@ -138,3 +154,5 @@ The sample is not the full FSB list. US Standardized ratios, US Advanced ratios 
 The payout check covers the eight US G-SIBs only. The EBA files used here have no comparable public buyback series for the EU and UK banks. Cash-flow dividends and buybacks are amounts paid during the year, while the CET1 ratio is a year-end stock, so the timing of a capital action and the reported ratio can differ. Buybacks in this period were also constrained by CCAR and, later, by the stress capital buffer, including the 2020 repurchase suspension. Those rules limit how freely a bank can choose its payout. The sample is small.
 
 The three-way split uses total assets as a public balance-sheet proxy for Basel III leverage exposure. I keep that split. The additional US split uses the tagged supplementary leverage exposure. That exposure is a quarterly average, and it includes off-balance-sheet items. It is still a different object from year-end total assets. State Street does not tag the SLR denominator in the 10-K XBRL, so the leverage split covers seven US banks. Tagging starts in 2015 for Citigroup, in 2017 for JPMorgan Chase and Goldman Sachs, and in 2018 for the other four banks. US RWA is the Standardized or Advanced figure that matches the CET1 ratio in that filing. EU and UK RWA is the fully loaded total risk exposure amount. Those RWA bases are close, and they are not identical. EBA total assets start in 2018, so the EU three-way window is shorter than the US window, and the UK window is a single year. The EBA files used here do not report the Basel III leverage-exposure amount.
+
+The Advanced versus Standardized check covers years where both holding-company RWA totals are tagged. Morgan Stanley does not tag both approaches for the same year in these XBRL instances. Citigroup starts in 2018. The US Advanced approach is not the same rule set as EU IRB. The US Basel III endgame is not final. I apply the 72.5% floor to total RWA. The Basel floor is defined on exposure-level amounts, so this is a hypothetical on the published totals.

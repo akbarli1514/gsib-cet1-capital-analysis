@@ -29,8 +29,14 @@ from gsib_cet1.decompose import (  # noqa: E402
     three_way_decomposition_summary,
 )
 from gsib_cet1.leverage import build_us_leverage_panel, load_us_leverage_exposure  # noqa: E402
+from gsib_cet1.output_floor import (  # noqa: E402
+    build_us_rwa_approach_panel,
+    load_us_rwa_approach_panel,
+    write_output_floor_results,
+)
 from gsib_cet1.panel import build_panel  # noqa: E402
 from gsib_cet1.plots import (  # noqa: E402
+    plot_advanced_vs_standardized_rwa,
     plot_cet1_roe,
     plot_cet1_trajectory,
     plot_decomposition,
@@ -47,8 +53,9 @@ def parse_args() -> argparse.Namespace:
         "--from-processed",
         action="store_true",
         help=(
-            "Load data/processed/gsib_cet1_panel.csv, us_payouts.csv and "
-            "us_leverage_exposure.csv instead of rebuilding from SEC and EBA source files."
+            "Load data/processed/gsib_cet1_panel.csv, us_payouts.csv, "
+            "us_leverage_exposure.csv and us_advanced_standardized_rwa.csv "
+            "instead of rebuilding from SEC and EBA source files."
         ),
     )
     return parser.parse_args()
@@ -62,6 +69,7 @@ def main() -> None:
     panel_path = PROCESSED_DIR / "gsib_cet1_panel.csv"
     payout_path = PROCESSED_DIR / "us_payouts.csv"
     leverage_path = PROCESSED_DIR / "us_leverage_exposure.csv"
+    rwa_approach_path = PROCESSED_DIR / "us_advanced_standardized_rwa.csv"
     if args.from_processed:
         if not panel_path.exists():
             raise FileNotFoundError(f"Processed panel not found: {panel_path}")
@@ -69,14 +77,20 @@ def main() -> None:
             raise FileNotFoundError(f"Processed payout file not found: {payout_path}")
         if not leverage_path.exists():
             raise FileNotFoundError(f"Processed leverage file not found: {leverage_path}")
+        if not rwa_approach_path.exists():
+            raise FileNotFoundError(
+                f"Processed Advanced vs Standardized RWA file not found: {rwa_approach_path}"
+            )
         panel = pd.read_csv(panel_path)
         payouts = pd.read_csv(payout_path)
         leverage = load_us_leverage_exposure(panel)
+        rwa_approaches = load_us_rwa_approach_panel()
     else:
         panel = build_panel()
         panel.to_csv(panel_path, index=False)
         payouts = pd.read_csv(payout_path)
         leverage = build_us_leverage_panel(panel, refresh=True)
+        rwa_approaches = build_us_rwa_approach_panel(refresh=True)
 
     decomp = add_decomposition(panel)
     three_way = add_three_way_decomposition(panel)
@@ -107,6 +121,7 @@ def main() -> None:
     regs.to_csv(OUTPUT_DIR / "profitability_regressions.csv", index=False)
     lagged_regs.to_csv(OUTPUT_DIR / "profitability_lagged_robustness.csv", index=False)
     payout_table.to_csv(OUTPUT_DIR / "payout_vs_rwa.csv", index=False)
+    rwa_approach_table = write_output_floor_results(rwa_approaches)
 
     plot_cet1_trajectory(panel)
     plot_decomposition(decomp)
@@ -114,6 +129,7 @@ def main() -> None:
     plot_leverage_vs_assets_decomposition(driver_compare)
     plot_cet1_roe(panel)
     plot_payout_vs_rwa(payout_panel)
+    plot_advanced_vs_standardized_rwa(rwa_approach_table)
 
     print("Panel rows:", len(panel))
     print("Banks:", panel["bank_id"].nunique())
@@ -138,6 +154,35 @@ def main() -> None:
     print(regs.to_string(index=False))
     print(lagged_regs.to_string(index=False))
     print(payout_table.to_string(index=False))
+    print("Advanced vs Standardized RWA bank-years:", len(rwa_approach_table))
+    print("Banks with both RWA approaches:", rwa_approach_table["bank_id"].nunique())
+    if len(rwa_approach_table):
+        ratio = rwa_approach_table["rwa_advanced_over_standardized"]
+        print(
+            "Advanced/Standardized RWA ratio min/median/max:",
+            float(ratio.min()),
+            float(ratio.median()),
+            float(ratio.max()),
+        )
+        print(
+            "72.5% floor binds against Advanced RWA:",
+            int(rwa_approach_table["floor_72_5_binds"].sum()),
+            "of",
+            len(rwa_approach_table),
+        )
+        print(
+            rwa_approach_table[
+                [
+                    "bank_id",
+                    "year",
+                    "rwa_advanced",
+                    "rwa_standardized",
+                    "rwa_advanced_over_standardized",
+                    "binding_approach",
+                    "floor_72_5_binds",
+                ]
+            ].to_string(index=False)
+        )
 
 
 if __name__ == "__main__":

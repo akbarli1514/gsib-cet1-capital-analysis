@@ -318,6 +318,45 @@ def plot_payout_vs_rwa(payout_panel: pd.DataFrame, path: Path | None = None) -> 
     return path
 
 
+def plot_advanced_vs_standardized_rwa(panel: pd.DataFrame, path: Path | None = None) -> Path:
+    """Plot Advanced/Standardized RWA by bank, with the 72.5% and 100% reference lines."""
+    _style()
+    path = path or (OUTPUT_DIR / "advanced_vs_standardized_rwa.png")
+    use = panel.dropna(subset=["rwa_advanced_over_standardized"]).copy()
+    fig, ax = plt.subplots(figsize=(10.4, 5.8))
+    colors = {
+        "JPM": "#1f4e79",
+        "BAC": "#c47b2b",
+        "C": "#2e7d4f",
+        "GS": "#8c3a3a",
+        "MS": "#5b4b8a",
+        "WFC": "#3d6b8c",
+        "BK": "#6b6b6b",
+        "STT": "#b85c38",
+    }
+    for bank_id, grp in use.groupby("bank_id"):
+        grp = grp.sort_values("year")
+        ax.plot(
+            grp["year"],
+            grp["rwa_advanced_over_standardized"],
+            marker="o",
+            linewidth=1.5,
+            label=bank_id,
+            color=colors.get(bank_id, "gray"),
+        )
+    ax.axhline(0.725, color="#8c3a3a", linewidth=1.2, linestyle="--", label="72.5% floor")
+    ax.axhline(1.0, color="black", linewidth=1.0, linestyle=":", label="Advanced = Standardized")
+    ax.set_xlabel("Year")
+    ax.set_ylabel("Advanced RWA / Standardized RWA")
+    ax.set_title("US G-SIB Advanced RWA relative to Standardized RWA")
+    ax.legend(fontsize=8, frameon=False, ncol=3)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def plot_cet1_roe(panel: pd.DataFrame, path: Path | None = None) -> Path:
     _style()
     path = path or (OUTPUT_DIR / "cet1_vs_roe.png")

@@ -4,7 +4,7 @@ I built the panel from public regulatory and accounting disclosures. I did not f
 
 ## Sources
 
-1. US G-SIBs: SEC EDGAR Form 10-K XBRL instance documents for JPMorgan Chase, Bank of America, Citigroup, Goldman Sachs, Morgan Stanley, Wells Fargo, BNY Mellon and State Street. Filing indexes come from the EDGAR company atom feeds. I take the holding-company figure and, where both are tagged, the Basel III Standardized approach. Total assets come from `us-gaap:Assets` on the consolidated, undimensioned year-end context. Common dividends and common share repurchases come from the same 10-K instances. Supplementary leverage exposure comes from the holding-company SLR denominator tagged in those instances.
+1. US G-SIBs: SEC EDGAR Form 10-K XBRL instance documents for JPMorgan Chase, Bank of America, Citigroup, Goldman Sachs, Morgan Stanley, Wells Fargo, BNY Mellon and State Street. Filing indexes come from the EDGAR company atom feeds. I take the holding-company figure and, where both are tagged, the Basel III Standardized approach. Total assets come from `us-gaap:Assets` on the consolidated, undimensioned year-end context. Common dividends and common share repurchases come from the same 10-K instances. Supplementary leverage exposure comes from the holding-company SLR denominator tagged in those instances. The output-floor check keeps both holding-company Standardized and Advanced RWA when both are tagged.
 2. EU G-SIBs, and UK G-SIBs while they were still in the sample: EBA EU-wide Transparency Exercise `tr_oth.csv` files for the 2016-2025 exercises. I use fully loaded CET1 capital, the fully loaded CET1 ratio, total risk exposure amount, fully phased-in leverage ratio, profit attributable to owners of the parent, total equity and total assets.
 3. Sample definition: FSB list of G-SIBs published on 27 November 2025.
 
@@ -26,6 +26,7 @@ EBA amounts are published in EUR million. I store them in euro units in the proc
 - `processed/cet1_decomposition.csv`
 - `processed/us_leverage_exposure.csv`
 - `processed/cet1_leverage_decomposition.csv`
+- `processed/us_advanced_standardized_rwa.csv`
 
 The three-way file uses CET1 capital, RWA and total assets. US total assets are the `Assets` tag from the same 10-K XBRL instances. EBA total assets are present from 2018. I treat total assets as a balance-sheet proxy for leverage exposure.
 
@@ -68,6 +69,12 @@ Direct exposure tags, as used by the banks in this sample:
 If a direct exposure tag is missing and both Tier 1 capital and the SLR are tagged, I can recover exposure as Tier 1 capital divided by the SLR. In this extract every tagged exposure comes from a direct tag. I also keep `SupplementaryLeverageRatio` and `TierOneRiskBasedCapital` so the tagged SLR can be checked against Tier 1 capital divided by exposure.
 
 The SLR denominator is a quarterly average. Year-end `Assets` is a point-in-time balance-sheet total. BNY Mellon can exclude qualifying central-bank deposits from the SLR denominator, so its tagged exposure can sit below year-end assets.
+
+## US Advanced and Standardized RWA tags
+
+I take holding-company year-end `RiskWeightedAssets` or `TotalRiskWeightedAssets`. I keep a bank-year only when both approaches are tagged. Approach labels come from dimension members such as `StandardizedApproachMember`, `AdvancedApproachMember`, `BaselIIIStandardizedMember` and `BaselIIIAdvancedMember`. Wells Fargo 2015-2016 uses `AdvanceApproachUnderBaselThreeMember`. I skip component RWA lines, including BNY Mellon credit, market and operational risk pieces.
+
+Citigroup tags both approaches from 2018. Morgan Stanley does not tag both holding-company approaches for the same year in these instances. I do not fill those gaps from the printed 10-K table. Where a later filing restates an earlier year, I keep the later figure.
 
 ## Reproduction
 
