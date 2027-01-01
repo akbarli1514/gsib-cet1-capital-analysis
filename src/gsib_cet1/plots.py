@@ -357,6 +357,44 @@ def plot_advanced_vs_standardized_rwa(panel: pd.DataFrame, path: Path | None = N
     return path
 
 
+def plot_eba_rwa_composition(panel: pd.DataFrame, path: Path | None = None) -> Path:
+    """Stacked risk-type shares for each bank's latest available year-end."""
+    _style()
+    path = path or (OUTPUT_DIR / "eba_rwa_composition.png")
+    use = panel.dropna(subset=["share_credit", "share_cva", "share_market", "share_operational", "share_other"]).copy()
+    latest = use.sort_values("year").groupby("bank_id", as_index=False).tail(1)
+    latest = latest.sort_values(["region", "bank_id"]).reset_index(drop=True)
+    fig, ax = plt.subplots(figsize=(10.8, 5.8))
+    x = range(len(latest))
+    bottoms = [0.0] * len(latest)
+    series = [
+        ("Credit risk", "share_credit", "#1f4e79"),
+        ("CVA", "share_cva", "#c47b2b"),
+        ("Market risk", "share_market", "#2e7d4f"),
+        ("Operational risk", "share_operational", "#8c3a3a"),
+        ("Other", "share_other", "#6b6b6b"),
+    ]
+    for label, col, color in series:
+        values = (latest[col] * 100).tolist()
+        ax.bar(list(x), values, bottom=bottoms, color=color, label=label, width=0.72)
+        bottoms = [b + v for b, v in zip(bottoms, values)]
+    labels = [
+        f"{bank}\n{int(year)}"
+        for bank, year in zip(latest["bank_id"], latest["year"])
+    ]
+    ax.set_xticks(list(x))
+    ax.set_xticklabels(labels)
+    ax.set_ylabel("Share of total RWA (%)")
+    ax.set_ylim(0, 100)
+    ax.set_title("EU and UK G-SIB RWA by risk type, latest EBA year-end")
+    ax.legend(frameon=False, ncol=3)
+    fig.tight_layout()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+    return path
+
+
 def plot_cet1_roe(panel: pd.DataFrame, path: Path | None = None) -> Path:
     _style()
     path = path or (OUTPUT_DIR / "cet1_vs_roe.png")

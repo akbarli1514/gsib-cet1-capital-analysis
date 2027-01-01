@@ -128,6 +128,24 @@ The Advanced/Standardized ratio ranges from 0.859 to 1.155. The low is Wells Far
 
 The bank-year file is `data/processed/us_advanced_standardized_rwa.csv`. Each row keeps the source URL and the extraction date (31 December 2026). The same table is in `outputs/advanced_vs_standardized_rwa.csv`.
 
+## EU and UK RWA by risk type
+
+I added a composition check for the EU and UK G-SIBs, using the same EBA `tr_oth.csv` files as the CET1 panel. For each bank and year-end I split total risk exposure amount into credit risk, CVA, market risk, operational risk and other. In the 2016-2018 exercises, EBA reports one credit-exposure line. That line already includes counterparty credit risk, settlement and banking-book securitisation. From the 2019 exercise the files use the RWA OV1 template, so I add credit risk excluding CCR and securitisations, CCR, settlement risk and banking-book securitisation, and I keep CVA as its own bucket. I checked the item codes against the downloaded files and the EBA SDD dictionaries.
+
+The five shares add to 1. The largest absolute gap in the finished file is 8.9e-10. The file has 84 bank-years and 10 banks. Standard Chartered is missing from the 2016 exercise file, so its series starts in 2016. UK banks leave the sample after year-end 2019.
+
+At year-end 2024 the seven EU banks have a mean credit-risk share of 84.0%. The mean CVA share is 0.5%, the mean market-risk share is 3.4%, the mean operational-risk share is 11.4% and the mean other share is 0.6%. BNP Paribas reports total RWA of EUR 762,247 million. Credit risk is 86.9% of that total. Deutsche Bank has the lowest EU credit share in 2024, 77.5%, and the highest operational-risk share, 16.2%.
+
+From year-end 2018 the OV1 template also splits credit risk excluding CCR and securitisations into the standardised approach, foundation IRB, advanced IRB and equity IRB. I treat F-IRB, A-IRB and equity IRB as IRB. The IRB share is IRB RWA divided by that credit-risk line. The 2016-2018 files do not report this split, so those cells stay empty. I do not fill them. SA plus IRB does not always equal the credit-risk line. I leave the residual unallocated. In 2024 the residual is largest for ING, at 11.2% of credit risk excluding CCR and securitisations.
+
+In 2024 the mean EU IRB share is 66.5%. The low is Banco Santander at 43.0%. The high is Deutsche Bank at 87.7%. BNP Paribas is at 58.5%. A high IRB share is where an output floor would bite, because the floor is defined against standardised amounts. This is a public composition check. It is not a bank-level floor calculation. The UK banks in 2019 have a mean IRB share of 69.0%.
+
+I also attribute the year-on-year change in total RWA to each risk type. The contribution is the change in the component divided by prior total RWA. The five contributions add back to the percentage change in total RWA. Across 74 consecutive changes, the largest absolute residual is 8.9e-10. The mean change in total RWA is +0.11%. The mean credit contribution is +0.52% of prior total RWA. The mean market-risk contribution is -0.15% and the mean operational-risk contribution is -0.18%. Credit risk is the largest absolute driver in 59 of the 74 changes.
+
+![EU and UK G-SIB RWA by risk type](outputs/eba_rwa_composition.png)
+
+The bank-year file is `data/processed/eba_rwa_composition.csv`. Each row keeps the source URL and the extraction date (1 January 2027). The same table is in `outputs/eba_rwa_composition.csv`.
+
 ![CET1 trajectories](outputs/cet1_trajectory.png)
 
 ![Numerator and denominator decomposition](outputs/cet1_capital_rwa_decomposition.png)
@@ -145,7 +163,7 @@ python3 scripts/run_analysis.py --from-processed
 python3 -m pytest tests -q
 ```
 
-The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the US leverage-exposure extract, the US Advanced and Standardized RWA extract, the two-way decomposition, the three-way decomposition, the leverage-exposure decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the leverage-exposure file, the output-floor table, the summary tables and the charts from the processed CSVs without calling SEC or EBA.
+The first run downloads the SEC instances and EBA files into `data/raw/`. Later runs reuse those files. The script writes the processed panel, the US payout extract, the US leverage-exposure extract, the US Advanced and Standardized RWA extract, the EU and UK RWA composition file, the two-way decomposition, the three-way decomposition, the leverage-exposure decomposition, the tables and the charts. `--from-processed` rebuilds the three-way file, the leverage-exposure file, the output-floor table, the RWA composition table, the summary tables and the charts from the processed CSVs without calling SEC or EBA.
 
 ## Limitations
 
@@ -156,3 +174,5 @@ The payout check covers the eight US G-SIBs only. The EBA files used here have n
 The three-way split uses total assets as a public balance-sheet proxy for Basel III leverage exposure. I keep that split. The additional US split uses the tagged supplementary leverage exposure. That exposure is a quarterly average, and it includes off-balance-sheet items. It is still a different object from year-end total assets. State Street does not tag the SLR denominator in the 10-K XBRL, so the leverage split covers seven US banks. Tagging starts in 2015 for Citigroup, in 2017 for JPMorgan Chase and Goldman Sachs, and in 2018 for the other four banks. US RWA is the Standardized or Advanced figure that matches the CET1 ratio in that filing. EU and UK RWA is the fully loaded total risk exposure amount. Those RWA bases are close, and they are not identical. EBA total assets start in 2018, so the EU three-way window is shorter than the US window, and the UK window is a single year. The EBA files used here do not report the Basel III leverage-exposure amount.
 
 The Advanced versus Standardized check covers years where both holding-company RWA totals are tagged. Morgan Stanley does not tag both approaches for the same year in these XBRL instances. Citigroup starts in 2018. The US Advanced approach is not the same rule set as EU IRB. The US Basel III endgame is not final. I apply the 72.5% floor to total RWA. The Basel floor is defined on exposure-level amounts, so this is a hypothetical on the published totals.
+
+The RWA composition check uses the EBA Transparency Exercise window: EU banks through year-end 2024, and UK banks only through year-end 2019. The 2016-2018 exercises use an older risk-exposure template, and the later exercises use RWA OV1, so the credit-risk definition is not identical across the break. The capital template also reports transitional adjustments included in total risk exposure amount. I use the published RWA template total and I do not rebuild a separate fully loaded composition. The SA and IRB lines start in the 2019 exercise and cover credit risk excluding CCR and securitisations. They do not cover the whole credit bucket.

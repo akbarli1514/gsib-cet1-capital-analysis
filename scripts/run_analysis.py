@@ -40,9 +40,15 @@ from gsib_cet1.plots import (  # noqa: E402
     plot_cet1_roe,
     plot_cet1_trajectory,
     plot_decomposition,
+    plot_eba_rwa_composition,
     plot_leverage_vs_assets_decomposition,
     plot_payout_vs_rwa,
     plot_three_way_decomposition,
+)
+from gsib_cet1.rwa_composition import (  # noqa: E402
+    build_rwa_composition_panel,
+    load_eba_rwa_composition,
+    write_rwa_composition_results,
 )
 from gsib_cet1.payout import build_payout_panel, payout_analysis_table  # noqa: E402
 
@@ -54,8 +60,9 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help=(
             "Load data/processed/gsib_cet1_panel.csv, us_payouts.csv, "
-            "us_leverage_exposure.csv and us_advanced_standardized_rwa.csv "
-            "instead of rebuilding from SEC and EBA source files."
+            "us_leverage_exposure.csv, us_advanced_standardized_rwa.csv "
+            "and eba_rwa_composition.csv instead of rebuilding from SEC and "
+            "EBA source files."
         ),
     )
     return parser.parse_args()
@@ -70,6 +77,7 @@ def main() -> None:
     payout_path = PROCESSED_DIR / "us_payouts.csv"
     leverage_path = PROCESSED_DIR / "us_leverage_exposure.csv"
     rwa_approach_path = PROCESSED_DIR / "us_advanced_standardized_rwa.csv"
+    rwa_composition_path = PROCESSED_DIR / "eba_rwa_composition.csv"
     if args.from_processed:
         if not panel_path.exists():
             raise FileNotFoundError(f"Processed panel not found: {panel_path}")
@@ -81,16 +89,22 @@ def main() -> None:
             raise FileNotFoundError(
                 f"Processed Advanced vs Standardized RWA file not found: {rwa_approach_path}"
             )
+        if not rwa_composition_path.exists():
+            raise FileNotFoundError(
+                f"Processed EBA RWA composition file not found: {rwa_composition_path}"
+            )
         panel = pd.read_csv(panel_path)
         payouts = pd.read_csv(payout_path)
         leverage = load_us_leverage_exposure(panel)
         rwa_approaches = load_us_rwa_approach_panel()
+        rwa_composition = load_eba_rwa_composition()
     else:
         panel = build_panel()
         panel.to_csv(panel_path, index=False)
         payouts = pd.read_csv(payout_path)
         leverage = build_us_leverage_panel(panel, refresh=True)
         rwa_approaches = build_us_rwa_approach_panel(refresh=True)
+        rwa_composition = build_rwa_composition_panel(refresh=True)
 
     decomp = add_decomposition(panel)
     three_way = add_three_way_decomposition(panel)
@@ -122,6 +136,7 @@ def main() -> None:
     lagged_regs.to_csv(OUTPUT_DIR / "profitability_lagged_robustness.csv", index=False)
     payout_table.to_csv(OUTPUT_DIR / "payout_vs_rwa.csv", index=False)
     rwa_approach_table = write_output_floor_results(rwa_approaches)
+    rwa_composition = write_rwa_composition_results(rwa_composition)
 
     plot_cet1_trajectory(panel)
     plot_decomposition(decomp)
@@ -130,6 +145,7 @@ def main() -> None:
     plot_cet1_roe(panel)
     plot_payout_vs_rwa(payout_panel)
     plot_advanced_vs_standardized_rwa(rwa_approach_table)
+    plot_eba_rwa_composition(rwa_composition)
 
     print("Panel rows:", len(panel))
     print("Banks:", panel["bank_id"].nunique())
@@ -182,6 +198,39 @@ def main() -> None:
                     "floor_72_5_binds",
                 ]
             ].to_string(index=False)
+        )
+    print("EBA RWA composition bank-years:", len(rwa_composition))
+    print("Banks with a risk-type split:", rwa_composition.loc[rwa_composition["share_sum"].notna(), "bank_id"].nunique())
+    latest = (
+        rwa_composition.dropna(subset=["share_credit"])
+        .sort_values("year")
+        .groupby("bank_id", as_index=False)
+        .tail(1)
+        .sort_values(["region", "bank_id"])
+    )
+    print(
+        latest[
+            [
+                "bank_id",
+                "year",
+                "share_credit",
+                "share_cva",
+                "share_market",
+                "share_operational",
+                "share_other",
+                "irb_share_of_credit_rwa",
+            ]
+        ].to_string(index=False)
+    )
+    attrib = rwa_composition.dropna(subset=["attribution_residual"])
+    if len(attrib):
+        print("RWA change attributions:", len(attrib))
+        print("Max abs attribution residual:", float(attrib["attribution_residual"].abs().max()))
+        print(
+            "Mean credit / market / operational contribution:",
+            float(attrib["contrib_credit"].mean()),
+            float(attrib["contrib_market"].mean()),
+            float(attrib["contrib_operational"].mean()),
         )
 
 
